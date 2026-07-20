@@ -25,7 +25,7 @@ export function ShipmentsScreen() {
   return (
     <ModuleScreen
       title="Shipments"
-      subtitle={`${active.length} active shipment(s)`}
+      subtitle={`${active.length} of your shipment(s)`}
       loading={loading}
       offline={offline}
       onRefresh={refresh}

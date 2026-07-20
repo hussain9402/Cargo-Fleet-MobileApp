@@ -6,6 +6,7 @@ export type Company = {
   id: string;
   name: string;
   status: 'active' | 'suspended';
+  logoUrl?: string | null;
 };
 
 export type AuthUser = {

@@ -16,6 +16,9 @@ export const API_URL = configuredUrl || getDevApiUrl();
 
 export const AUTH_ENDPOINTS = {
   register: `${API_URL}/api/v1/auth/register`,
+  registerStart: `${API_URL}/api/v1/auth/register/start`,
+  registerVerify: `${API_URL}/api/v1/auth/register/verify`,
+  registerResend: `${API_URL}/api/v1/auth/register/resend`,
   login: `${API_URL}/api/v1/auth/login`,
   logout: `${API_URL}/api/v1/auth/logout`,
   refresh: `${API_URL}/api/v1/auth/refresh`,

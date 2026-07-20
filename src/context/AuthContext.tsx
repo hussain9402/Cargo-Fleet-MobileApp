@@ -21,7 +21,11 @@ interface AuthContextType {
   authMessage: string | null;
   completeOnboarding: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
+  /** @deprecated company signup now uses startSignup + verifySignup */
   register: (fullName: string, email: string, password: string) => Promise<void>;
+  startSignup: (fullName: string, email: string, password: string, companyName: string) => Promise<string>;
+  verifySignup: (email: string, code: string) => Promise<void>;
+  resendSignupOtp: (email: string) => Promise<string>;
   forgotPassword: (email: string) => Promise<string>;
   resetPassword: (email: string, code: string, password: string) => Promise<string>;
   googleLogin: (idToken: string) => Promise<void>;
@@ -137,6 +141,66 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [applySession]);
 
+  const startSignup = useCallback(
+    async (fullName: string, email: string, password: string, companyName: string) => {
+      setIsSubmitting(true);
+      setAuthError(null);
+      setAuthMessage(null);
+      try {
+        const result = await authService.startCompanySignup({
+          fullName,
+          email,
+          password,
+          companyName,
+        });
+        setAuthMessage(result.message);
+        return result.message;
+      } catch (error) {
+        const message = error instanceof ApiError ? error.message : 'Unable to start signup';
+        setAuthError(message);
+        throw error;
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [],
+  );
+
+  const verifySignup = useCallback(
+    async (email: string, code: string) => {
+      setIsSubmitting(true);
+      setAuthError(null);
+      setAuthMessage(null);
+      try {
+        const session = await authService.verifyCompanySignup({ email, code });
+        await applySession(session);
+      } catch (error) {
+        setAuthError(error instanceof ApiError ? error.message : 'Unable to verify signup');
+        throw error;
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [applySession],
+  );
+
+  const resendSignupOtp = useCallback(async (email: string) => {
+    setIsSubmitting(true);
+    setAuthError(null);
+    setAuthMessage(null);
+    try {
+      const result = await authService.resendCompanySignupOtp(email);
+      setAuthMessage(result.message);
+      return result.message;
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : 'Unable to resend code';
+      setAuthError(message);
+      throw error;
+    } finally {
+      setIsSubmitting(false);
+    }
+  }, []);
+
   const forgotPassword = useCallback(async (email: string) => {
     setIsSubmitting(true);
     setAuthError(null);
@@ -233,6 +297,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       completeOnboarding,
       login,
       register,
+      startSignup,
+      verifySignup,
+      resendSignupOtp,
       forgotPassword,
       resetPassword,
       googleLogin,
@@ -252,6 +319,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       completeOnboarding,
       login,
       register,
+      startSignup,
+      verifySignup,
+      resendSignupOtp,
       forgotPassword,
       resetPassword,
       googleLogin,

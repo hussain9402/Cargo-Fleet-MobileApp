@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useFleetData } from '../context/FleetDataContext';
 import { Card, SectionHeader, StatCard } from '../components/primitives';
 import { navForRoles } from '../config/navigation';
-import { ROLE_LABELS } from '../config/permissions';
+import { ROLE_LABELS, can } from '../config/permissions';
 import type { Nav } from '../types/navigation';
 
 interface DashboardScreenProps {
@@ -30,14 +30,23 @@ export function DashboardScreen({ nav }: DashboardScreenProps) {
   const quickAccess = navForRoles(user?.roles).filter(
     (e) => e.tab !== 'home' && e.tab !== 'profile',
   );
+  const isOwnScope =
+    user?.roles?.includes('driver') || user?.roles?.includes('customer');
 
   const stats = summary
-    ? [
-        { label: 'Vehicles', value: `${summary.vehicles.total}`, sub: `${summary.vehicles.moving} moving` },
-        { label: 'Drivers', value: `${summary.drivers.total}`, sub: `${summary.drivers.onTrip} on trip` },
-        { label: 'Active trips', value: `${summary.trips.inTransit}`, sub: `${summary.trips.delayed} delayed` },
-        { label: 'Fleet health', value: `${summary.fleetHealth}`, sub: '%' },
-      ]
+    ? isOwnScope
+      ? [
+          { label: 'My vehicles', value: `${summary.vehicles.total}`, sub: `${summary.vehicles.moving} moving` },
+          { label: 'My trips', value: `${summary.trips.total}`, sub: `${summary.trips.inTransit} active` },
+          { label: 'In transit', value: `${summary.trips.inTransit}`, sub: `${summary.trips.delayed} delayed` },
+          { label: 'Health', value: `${summary.fleetHealth}`, sub: '%' },
+        ]
+      : [
+          { label: 'Vehicles', value: `${summary.vehicles.total}`, sub: `${summary.vehicles.moving} moving` },
+          { label: 'Drivers', value: `${summary.drivers.total}`, sub: `${summary.drivers.onTrip} on trip` },
+          { label: 'Active trips', value: `${summary.trips.inTransit}`, sub: `${summary.trips.delayed} delayed` },
+          { label: 'Fleet health', value: `${summary.fleetHealth}`, sub: '%' },
+        ]
     : [];
 
   return (
@@ -93,27 +102,29 @@ export function DashboardScreen({ nav }: DashboardScreenProps) {
           </Card>
         )}
 
-        <Card
-          onPress={() => nav.goTab('ai')}
-          style={[styles.aiCard, { backgroundColor: colors.accent, borderColor: colors.primary }]}
-        >
-          <View style={styles.aiContent}>
-            <View style={[styles.aiIcon, { backgroundColor: `${colors.primary}25` }]}>
-              <Sparkles size={16} color={colors.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <View style={styles.aiHeader}>
-                <Text style={[styles.aiTitle, { color: colors.foreground }]}>AI recommendation</Text>
-                <ChevronRight size={16} color={colors['muted-foreground']} />
+        {can(user?.roles, 'ai:view') ? (
+          <Card
+            onPress={() => nav.goTab('ai')}
+            style={[styles.aiCard, { backgroundColor: colors.accent, borderColor: colors.primary }]}
+          >
+            <View style={styles.aiContent}>
+              <View style={[styles.aiIcon, { backgroundColor: `${colors.primary}25` }]}>
+                <Sparkles size={16} color={colors.primary} />
               </View>
-              <Text style={[styles.aiDescription, { color: colors['muted-foreground'] }]}>
-                {summary && summary.vehicles.maintenance > 0
-                  ? `${summary.vehicles.maintenance} vehicle(s) need maintenance attention.`
-                  : 'Fleet is running smoothly. Tap for optimization insights.'}
-              </Text>
+              <View style={{ flex: 1 }}>
+                <View style={styles.aiHeader}>
+                  <Text style={[styles.aiTitle, { color: colors.foreground }]}>AI recommendation</Text>
+                  <ChevronRight size={16} color={colors['muted-foreground']} />
+                </View>
+                <Text style={[styles.aiDescription, { color: colors['muted-foreground'] }]}>
+                  {summary && summary.vehicles.maintenance > 0
+                    ? `${summary.vehicles.maintenance} vehicle(s) in your scope need maintenance.`
+                    : 'Your scoped fleet looks healthy. Tap for insights.'}
+                </Text>
+              </View>
             </View>
-          </View>
-        </Card>
+          </Card>
+        ) : null}
 
         {quickAccess.length > 0 && (
           <View>

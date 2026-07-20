@@ -46,7 +46,7 @@ export function OnboardingScreen() {
     <Screen>
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         <View style={styles.topBar}>
-          <CargoLogo size="sm" variant="circle" />
+          <CargoLogo size="sm" showLabel />
           <View style={styles.skipSlot}>
             {!isLast && (
               <TouchableOpacity onPress={completeOnboarding} hitSlop={8}>

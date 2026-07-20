@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking } from 'react-native';
 import { ChevronLeft, ChevronRight, Clock, MessageSquare, Phone, ShieldCheck, Truck } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { getDriver, getVehicle } from '../data/mockData';
+import { useFleetData } from '../context/FleetDataContext';
 import { Avatar, Card, HealthRing, Pill, ProgressBar } from '../components/primitives';
 import type { Nav } from '../types/navigation';
 
@@ -14,8 +14,24 @@ interface DriverDetailScreenProps {
 
 export function DriverDetailScreen({ id, nav, onBack }: DriverDetailScreenProps) {
   const { colors } = useTheme();
+  const { getDriver, getVehicle } = useFleetData();
   const driver = getDriver(id);
-  if (!driver) return null;
+  if (!driver) {
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <View style={[styles.header, { borderBottomColor: colors.border }]}>
+          <TouchableOpacity onPress={onBack} style={styles.headerButton} accessibilityLabel="Back">
+            <ChevronLeft size={20} color={colors.foreground} />
+          </TouchableOpacity>
+          <Text style={[styles.headerTitle, { color: colors.foreground }]}>Driver</Text>
+          <View style={styles.headerSpacer} />
+        </View>
+        <Text style={{ color: colors['muted-foreground'], padding: 16, fontSize: 13 }}>
+          This driver is not in your account scope.
+        </Text>
+      </View>
+    );
+  }
   const vehicle = getVehicle(driver.vehicleId);
 
   const statusLabel =

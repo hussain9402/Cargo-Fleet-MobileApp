@@ -1,8 +1,7 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Animated } from 'react-native';
+import { View, StyleSheet, Animated } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { CargoLogo } from '../components/CargoLogo';
-import { brandColors } from '../theme/brand';
 
 export function SplashScreen() {
   const progress = useRef(new Animated.Value(0.35)).current;
@@ -35,9 +34,7 @@ export function SplashScreen() {
     <View style={styles.container}>
       <StatusBar style="light" />
       <View style={styles.center}>
-        <CargoLogo size="lg" variant="squircle" onDark />
-        <Text style={styles.title}>Fleetwise</Text>
-        <Text style={styles.tagline}>AI Logistics Operations</Text>
+        <CargoLogo size="hero" onDark showLabel />
       </View>
 
       <View style={styles.progressTrack}>
@@ -51,27 +48,14 @@ export function SplashScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: brandColors.splash,
+    backgroundColor: '#000000',
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 48,
+    paddingHorizontal: 32,
     paddingBottom: 48,
   },
   center: {
     alignItems: 'center',
-    gap: 16,
-  },
-  title: {
-    color: '#FFFFFF',
-    fontSize: 28,
-    fontWeight: '700',
-    letterSpacing: -0.5,
-    marginTop: 8,
-  },
-  tagline: {
-    color: 'rgba(255,255,255,0.55)',
-    fontSize: 14,
-    fontWeight: '400',
   },
   progressTrack: {
     position: 'absolute',

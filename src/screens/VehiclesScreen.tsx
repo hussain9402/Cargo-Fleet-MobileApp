@@ -38,7 +38,7 @@ export function VehiclesScreen() {
   return (
     <ModuleScreen
       title="Vehicles"
-      subtitle={`${vehicles.length} in your fleet`}
+      subtitle={`${vehicles.length} in your scope`}
       loading={loading}
       offline={offline}
       onRefresh={refresh}

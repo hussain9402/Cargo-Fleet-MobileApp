@@ -105,10 +105,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'dashboard:view', 'tickets:manage', 'trips:view', 'tracking:view', 'shipments:track',
     'notifications:view', 'settings:profile',
   ],
+  // Drivers only see their own trips / vehicle (server enforces via drivers.user_id).
   driver: [
-    'dashboard:view', 'trips:view', 'trips:drive', 'tracking:own', 'vehicles:view',
+    'dashboard:view', 'trips:drive', 'tracking:own',
     'fuel:submit', 'maintenance:report', 'ai:view', 'notifications:view', 'settings:profile',
   ],
+  // Customers only see their own shipments (server enforces via trips.customer_user_id).
   customer: [
     'dashboard:view', 'shipments:track', 'tracking:own', 'billing:view',
     'notifications:view', 'settings:profile',

@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { ChevronLeft, ChevronRight, Fuel, Gauge, MapPin, MoreHorizontal, Phone, Truck, Wrench } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { getDriver, getVehicle } from '../data/mockData';
+import { useFleetData } from '../context/FleetDataContext';
 import { Avatar, Card, HealthRing, StatusBadge } from '../components/primitives';
 import type { Nav } from '../types/navigation';
 
@@ -14,8 +14,24 @@ interface VehicleDetailScreenProps {
 
 export function VehicleDetailScreen({ id, nav, onBack }: VehicleDetailScreenProps) {
   const { colors } = useTheme();
+  const { getVehicle, getDriver } = useFleetData();
   const vehicle = getVehicle(id);
-  if (!vehicle) return null;
+  if (!vehicle) {
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <View style={[styles.header, { borderBottomColor: colors.border }]}>
+          <TouchableOpacity onPress={onBack} style={styles.headerButton} accessibilityLabel="Back">
+            <ChevronLeft size={20} color={colors.foreground} />
+          </TouchableOpacity>
+          <Text style={[styles.headerTitle, { color: colors.foreground }]}>Vehicle</Text>
+          <View style={styles.headerButton} />
+        </View>
+        <Text style={{ color: colors['muted-foreground'], padding: 16, fontSize: 13 }}>
+          This vehicle is not in your account scope.
+        </Text>
+      </View>
+    );
+  }
   const driver = getDriver(vehicle.driverId);
 
   const metrics = [

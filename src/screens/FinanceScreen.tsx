@@ -32,7 +32,7 @@ export function FinanceScreen() {
   return (
     <ModuleScreen
       title="Finance"
-      subtitle="Revenue, costs & profit (demo model)"
+      subtitle="Revenue & costs from your company fleet"
       loading={loading}
       offline={offline}
       onRefresh={refresh}
@@ -47,12 +47,12 @@ export function FinanceScreen() {
       <View>
         <SectionHeader title="Billing" />
         <Card>
-          <Text style={[styles.line, { color: colors.foreground }]}>Plan: Enterprise</Text>
+          <Text style={[styles.line, { color: colors.foreground }]}>Plan: CargoFleet company</Text>
           <Text style={[styles.line, { color: colors['muted-foreground'] }]}>Status: Active</Text>
           <Text style={[styles.line, { color: colors['muted-foreground'] }]}>
-            Fleet size: {summary?.vehicles.total ?? vehicles.length} vehicles
+            Fleet size: {summary?.vehicles.total ?? vehicles.length} vehicles (your company)
           </Text>
-          <Text style={[styles.line, { color: colors['muted-foreground'] }]}>Next invoice: 1st of month</Text>
+          <Text style={[styles.line, { color: colors['muted-foreground'] }]}>Billing cycle: monthly</Text>
         </Card>
       </View>
     </ModuleScreen>

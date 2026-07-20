@@ -1,9 +1,13 @@
+/** Cargo Fleet brand — aligned with admin panel (teal / deep navy). */
 export const brandColors = {
-  splash: '#0B1120',
-  primary: '#2E64E5',
-  primaryDark: '#2452C4',
-  canvas: '#F8F9FB',
-  ink: '#0F172A',
-  inkMuted: '#64748B',
-  border: '#E2E8F0',
+  splash: '#000000',
+  primary: '#5F9598',
+  primaryDark: '#4E7E81',
+  deep: '#1D546D',
+  canvas: '#F3F4F4',
+  cardDark: '#0A2A38',
+  sidebar: '#041016',
+  ink: '#061E29',
+  inkMuted: '#4E7E81',
+  border: '#C3DBDC',
 };

@@ -18,13 +18,15 @@ import { AuthField } from '../components/auth/AuthField';
 import { OtpInput } from '../components/auth/OtpInput';
 import { ApiError } from '../types/auth';
 
-type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset';
+type AuthMode = 'signin' | 'signup' | 'signup-verify' | 'forgot' | 'reset';
 
 export function AuthScreen() {
   const { colors } = useTheme();
   const {
     login,
-    register,
+    startSignup,
+    verifySignup,
+    resendSignupOtp,
     forgotPassword,
     resetPassword,
     isSubmitting,
@@ -42,6 +44,7 @@ export function AuthScreen() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [companyName, setCompanyName] = useState('');
   const [resetCode, setResetCode] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -65,15 +68,27 @@ export function AuthScreen() {
           setLocalError('Please agree to the Terms of Service and Privacy Policy');
           return;
         }
+        if (!fullName.trim() || !companyName.trim()) {
+          setLocalError('Enter your name and company name');
+          return;
+        }
         if (password !== confirmPassword) {
           setLocalError('Passwords do not match');
           return;
         }
-        if (password.length < 8) {
-          setLocalError('Password must be at least 8 characters');
+        if (password.length < 6) {
+          setLocalError('Password must be at least 6 characters');
           return;
         }
-        await register(fullName.trim(), email.trim(), password);
+        await startSignup(fullName.trim(), email.trim(), password, companyName.trim());
+        setResetCode('');
+        setMode('signup-verify');
+      } else if (mode === 'signup-verify') {
+        if (resetCode.length !== 6) {
+          setLocalError('Enter the 6-digit code from your email');
+          return;
+        }
+        await verifySignup(email.trim(), resetCode.trim());
       } else if (mode === 'forgot') {
         await forgotPassword(email.trim());
         setMode('reset');
@@ -100,38 +115,46 @@ export function AuthScreen() {
   const headerTitle =
     mode === 'signup'
       ? 'Create account'
-      : mode === 'forgot'
-        ? 'Forgot password'
-        : mode === 'reset'
-          ? 'Verify your email'
-          : null;
+      : mode === 'signup-verify'
+        ? 'Verify email'
+        : mode === 'forgot'
+          ? 'Forgot password'
+          : mode === 'reset'
+            ? 'Verify your email'
+            : null;
 
   const heroTitle =
     mode === 'signin'
       ? 'Welcome back'
       : mode === 'signup'
         ? 'Set up your company'
-        : mode === 'forgot'
-          ? 'Reset your password'
-          : 'Verify your email';
+        : mode === 'signup-verify'
+          ? 'Verify your email'
+          : mode === 'forgot'
+            ? 'Reset your password'
+            : 'Verify your email';
 
   const heroSubtitle =
     mode === 'signin'
       ? 'Sign in to manage your fleet operations.'
       : mode === 'signup'
-        ? 'It only takes a minute. You can invite your team after.'
-        : mode === 'forgot'
-          ? 'Enter your work email and we will send a 6-digit reset code.'
-          : `We sent a 6-digit code to ${email || 'your email'}. Enter it below to continue.`;
+        ? 'We email a code first. Your company starts empty — only your data.'
+        : mode === 'signup-verify'
+          ? `Enter the code sent to ${email || 'your email'}. Account is created after verify.`
+          : mode === 'forgot'
+            ? 'Enter your work email and we will send a 6-digit reset code.'
+            : `We sent a 6-digit code to ${email || 'your email'}. Enter it below to continue.`;
 
   const buttonLabel =
     mode === 'signin'
       ? 'Sign in'
       : mode === 'signup'
-        ? 'Create account'
-        : mode === 'forgot'
-          ? 'Send reset code'
-          : 'Verify & continue';
+        ? 'Send verification code'
+        : mode === 'signup-verify'
+          ? 'Verify & create company'
+          : mode === 'forgot'
+            ? 'Send reset code'
+            : 'Verify & continue';
 
   return (
     <Screen>
@@ -145,9 +168,12 @@ export function AuthScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {(mode === 'signup' || mode === 'forgot' || mode === 'reset') && (
+          {(mode === 'signup' ||
+            mode === 'signup-verify' ||
+            mode === 'forgot' ||
+            mode === 'reset') && (
             <TouchableOpacity
-              onPress={() => switchMode(mode === 'signup' ? 'signin' : 'signin')}
+              onPress={() => switchMode(mode === 'signup-verify' ? 'signup' : 'signin')}
               style={[styles.backButton, { backgroundColor: colors.card, borderColor: colors.border }]}
             >
               <ChevronLeft size={20} color={colors.foreground} />
@@ -160,7 +186,7 @@ export function AuthScreen() {
 
           <View style={styles.hero}>
             {(mode === 'signin' || mode === 'signup') && (
-              <CargoLogo size="md" variant="circle" style={styles.logo} />
+              <CargoLogo size="md" showLabel style={styles.logo} />
             )}
             <Text style={[styles.heroTitle, { color: colors.foreground }]}>{heroTitle}</Text>
             <Text style={[styles.heroSubtitle, { color: colors['muted-foreground'] }]}>
@@ -192,13 +218,22 @@ export function AuthScreen() {
 
           <View style={styles.form}>
             {mode === 'signup' && (
-              <AuthField
-                label="Company name"
-                value={fullName}
-                onChangeText={setFullName}
-                placeholder="Northshore Logistics"
-                autoCapitalize="words"
-              />
+              <>
+                <AuthField
+                  label="Your name"
+                  value={fullName}
+                  onChangeText={setFullName}
+                  placeholder="Alex Morgan"
+                  autoCapitalize="words"
+                />
+                <AuthField
+                  label="Carrier / company name"
+                  value={companyName}
+                  onChangeText={setCompanyName}
+                  placeholder="Northshore Logistics"
+                  autoCapitalize="words"
+                />
+              </>
             )}
 
             {(mode === 'signin' || mode === 'signup' || mode === 'forgot') && (
@@ -212,7 +247,7 @@ export function AuthScreen() {
               />
             )}
 
-            {mode === 'reset' && (
+            {(mode === 'reset' || mode === 'signup-verify') && (
               <View style={styles.otpBlock}>
                 <OtpInput value={resetCode} onChange={setResetCode} />
               </View>
@@ -280,7 +315,9 @@ export function AuthScreen() {
                     },
                   ]}
                 >
-                  {agreedToTerms && <Check size={12} color={colors['primary-foreground']} strokeWidth={3} />}
+                  {agreedToTerms && (
+                    <Check size={12} color={colors['primary-foreground']} strokeWidth={3} />
+                  )}
                 </View>
                 <Text style={[styles.termsText, { color: colors['muted-foreground'] }]}>
                   I agree to the Terms of Service and Privacy Policy.
@@ -305,19 +342,35 @@ export function AuthScreen() {
                 </Text>
               )}
             </TouchableOpacity>
+
+            {mode === 'signup-verify' && (
+              <TouchableOpacity
+                onPress={async () => {
+                  try {
+                    await resendSignupOtp(email.trim());
+                  } catch {
+                    /* context shows error */
+                  }
+                }}
+                disabled={isSubmitting}
+                style={styles.forgotButton}
+              >
+                <Text style={[styles.forgotText, { color: colors.primary }]}>Resend code</Text>
+              </TouchableOpacity>
+            )}
           </View>
 
           {(mode === 'signin' || mode === 'signup') && (
             <View style={styles.footer}>
               <Text style={[styles.footerText, { color: colors['muted-foreground'] }]}>
-                {mode === 'signup' ? 'Already have an account? ' : 'New to Fleetwise? '}
+                {mode === 'signup' ? 'Already have an account? ' : 'New carrier? '}
               </Text>
               <TouchableOpacity
                 onPress={() => switchMode(mode === 'signup' ? 'signin' : 'signup')}
                 disabled={isSubmitting}
               >
                 <Text style={[styles.footerLink, { color: colors.primary }]}>
-                  {mode === 'signup' ? 'Sign in' : 'Create account'}
+                  {mode === 'signup' ? 'Sign in' : 'Create company'}
                 </Text>
               </TouchableOpacity>
             </View>

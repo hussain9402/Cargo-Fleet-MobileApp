@@ -1,26 +1,30 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { AlertTriangle, Fuel, Route, ShieldAlert, Sparkles, Wrench } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { alerts, getVehicle } from '../data/mockData';
-import type { Alert, AlertSeverity } from '../data/types';
+import { useFleetData } from '../context/FleetDataContext';
+import { useAuth } from '../context/AuthContext';
 import { Card, Pill } from '../components/primitives';
 import type { Nav } from '../types/navigation';
 
-const categoryIcon: Record<Alert['category'], any> = {
+type Insight = {
+  id: string;
+  severity: 'critical' | 'warning' | 'info';
+  category: 'maintenance' | 'route' | 'safety' | 'fuel';
+  title: string;
+  detail: string;
+  vehicleId?: string;
+  time: string;
+};
+
+const categoryIcon = {
   maintenance: Wrench,
   route: Route,
   safety: ShieldAlert,
   fuel: Fuel,
-};
+} as const;
 
-const severityLabel: Record<AlertSeverity, string> = {
-  critical: 'Critical',
-  warning: 'Warning',
-  info: 'Insight',
-};
-
-function severityTone(s: AlertSeverity): 'danger' | 'warning' | 'info' {
+function severityTone(s: Insight['severity']): 'danger' | 'warning' | 'info' {
   if (s === 'critical') return 'danger';
   if (s === 'warning') return 'warning';
   return 'info';
@@ -30,10 +34,84 @@ interface AiInsightsScreenProps {
   nav: Nav;
 }
 
+/** Build insights from the caller's scoped fleet data — no mock/dummy feed. */
+function buildInsights(
+  vehicles: ReturnType<typeof useFleetData>['vehicles'],
+  trips: ReturnType<typeof useFleetData>['trips'],
+): Insight[] {
+  const now = 'Just now';
+  const items: Insight[] = [];
+
+  for (const v of vehicles) {
+    if (v.health < 50 || v.status === 'maintenance') {
+      items.push({
+        id: `maint-${v.id}`,
+        severity: 'critical',
+        category: 'maintenance',
+        title: `${v.name} needs service`,
+        detail: `Health at ${v.health}%. ${v.nextService || 'Schedule maintenance soon.'}`,
+        vehicleId: v.id,
+        time: now,
+      });
+    } else if (v.health < 70) {
+      items.push({
+        id: `maint-warn-${v.id}`,
+        severity: 'warning',
+        category: 'maintenance',
+        title: `${v.name} health declining`,
+        detail: `Health at ${v.health}%. Plan service before the next long haul.`,
+        vehicleId: v.id,
+        time: now,
+      });
+    }
+    if (v.fuel < 25) {
+      items.push({
+        id: `fuel-${v.id}`,
+        severity: v.fuel < 15 ? 'critical' : 'warning',
+        category: 'fuel',
+        title: `Low fuel on ${v.name}`,
+        detail: `Tank at ${v.fuel}%. Nearest depot recommended before continuing.`,
+        vehicleId: v.id,
+        time: now,
+      });
+    }
+  }
+
+  for (const t of trips) {
+    if (t.status === 'delayed') {
+      items.push({
+        id: `route-${t.id}`,
+        severity: 'warning',
+        category: 'route',
+        title: `${t.ref} is delayed`,
+        detail: `${t.origin} → ${t.destination}. Consider alternate routing.`,
+        vehicleId: t.vehicleId ?? undefined,
+        time: now,
+      });
+    }
+  }
+
+  if (items.length === 0) {
+    items.push({
+      id: 'ok',
+      severity: 'info',
+      category: 'safety',
+      title: 'No urgent issues in your scope',
+      detail: 'Based on your assigned vehicles and trips, operations look stable.',
+      time: now,
+    });
+  }
+
+  return items;
+}
+
 export function AiInsightsScreen({ nav }: AiInsightsScreenProps) {
   const { colors } = useTheme();
-  const critical = alerts.filter((a) => a.severity === 'critical').length;
-  const warnings = alerts.filter((a) => a.severity === 'warning').length;
+  const { user } = useAuth();
+  const { vehicles, trips, getVehicle } = useFleetData();
+  const insights = useMemo(() => buildInsights(vehicles, trips), [vehicles, trips]);
+  const critical = insights.filter((a) => a.severity === 'critical').length;
+  const warnings = insights.filter((a) => a.severity === 'warning').length;
 
   return (
     <ScrollView style={[styles.container, { backgroundColor: colors.background }]} showsVerticalScrollIndicator={false}>
@@ -46,11 +124,11 @@ export function AiInsightsScreen({ nav }: AiInsightsScreenProps) {
             <Text style={[styles.title, { color: colors.foreground }]}>AI Insights</Text>
           </View>
           <Text style={[styles.subtitle, { color: colors['muted-foreground'] }]}>
-            Cargo analyzed 5 vehicles and 142 signals in the last hour. Here is what needs your attention.
+            Analyzed {vehicles.length} vehicle(s) and {trips.length} trip(s) for{' '}
+            {user?.company?.name ?? 'your account'} — only data you can access.
           </Text>
         </View>
 
-        {/* Summary */}
         <View style={styles.summaryGrid}>
           <View style={[styles.summaryCard, { backgroundColor: `${colors.destructive}15`, borderColor: colors.destructive }]}>
             <View style={styles.summaryHeader}>
@@ -68,9 +146,8 @@ export function AiInsightsScreen({ nav }: AiInsightsScreenProps) {
           </View>
         </View>
 
-        {/* Alerts feed */}
         <View style={styles.alertsList}>
-          {alerts.map((a) => {
+          {insights.map((a) => {
             const Icon = categoryIcon[a.category];
             const vehicle = a.vehicleId ? getVehicle(a.vehicleId) : undefined;
             const tone = severityTone(a.severity);
@@ -78,45 +155,40 @@ export function AiInsightsScreen({ nav }: AiInsightsScreenProps) {
             return (
               <Card key={a.id} style={styles.alertCard}>
                 <View style={styles.alertContent}>
-                  <View
-                    style={[
-                      styles.alertIcon,
-                      tone === 'danger'
-                        ? { backgroundColor: `${colors.destructive}15`, color: colors.destructive }
-                        : tone === 'warning'
-                          ? { backgroundColor: `${colors.warning}15`, color: colors.warning }
-                          : { backgroundColor: colors.accent, color: colors['accent-foreground'] },
-                    ]}
-                  >
-                    <Icon size={16} color={tone === 'danger' ? colors.destructive : tone === 'warning' ? colors.warning : colors['accent-foreground']} />
+                  <View style={[styles.alertIcon, { backgroundColor: `${colors.primary}18` }]}>
+                    <Icon
+                      size={16}
+                      color={
+                        tone === 'danger'
+                          ? colors.destructive
+                          : tone === 'warning'
+                            ? colors.warning
+                            : colors.primary
+                      }
+                    />
                   </View>
                   <View style={styles.alertText}>
                     <View style={styles.alertHeader}>
-                      <Pill tone={tone}>{severityLabel[a.severity]}</Pill>
+                      <Pill tone={tone}>
+                        {a.severity === 'critical' ? 'Critical' : a.severity === 'warning' ? 'Warning' : 'Insight'}
+                      </Pill>
                       <Text style={[styles.alertTime, { color: colors['muted-foreground'] }]}>{a.time}</Text>
                     </View>
                     <Text style={[styles.alertTitle, { color: colors.foreground }]}>{a.title}</Text>
                     <Text style={[styles.alertDescription, { color: colors['muted-foreground'] }]}>{a.detail}</Text>
 
-                    <View style={styles.alertActions}>
-                      {a.severity !== 'info' && vehicle && (
+                    {a.severity !== 'info' && vehicle ? (
+                      <View style={styles.alertActions}>
                         <TouchableOpacity
                           onPress={() => nav.openVehicle(vehicle.id)}
                           style={[styles.actionButton, { backgroundColor: colors.primary }]}
                         >
                           <Text style={[styles.actionButtonText, { color: colors['primary-foreground'] }]}>
-                            {a.category === 'route' ? 'Apply reroute' : 'Resolve'}
+                            View vehicle
                           </Text>
                         </TouchableOpacity>
-                      )}
-                      <TouchableOpacity
-                        style={[styles.actionButton, { backgroundColor: 'transparent', borderColor: colors.border }]}
-                      >
-                        <Text style={[styles.actionButtonTextSecondary, { color: colors['muted-foreground'] }]}>
-                          Dismiss
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
               </Card>
@@ -129,22 +201,10 @@ export function AiInsightsScreen({ nav }: AiInsightsScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  content: {
-    padding: 16,
-    paddingBottom: 24,
-    gap: 20,
-  },
-  header: {
-    gap: 6,
-  },
-  headerIcon: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
+  container: { flex: 1 },
+  content: { padding: 16, paddingBottom: 24, gap: 20 },
+  header: { gap: 6 },
+  headerIcon: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconContainer: {
     width: 32,
     height: 32,
@@ -152,48 +212,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: {
-    fontSize: 18,
-    fontWeight: '600',
-  },
-  subtitle: {
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  summaryGrid: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  summaryCard: {
-    flex: 1,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 14,
-  },
-  summaryHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  summaryLabel: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
-  summaryValue: {
-    fontSize: 18,
-    fontWeight: '600',
-    marginTop: 6,
-  },
-  alertsList: {
-    gap: 12,
-  },
-  alertCard: {
-    padding: 16,
-  },
-  alertContent: {
-    flexDirection: 'row',
-    gap: 12,
-  },
+  title: { fontSize: 18, fontWeight: '600' },
+  subtitle: { fontSize: 12, lineHeight: 18 },
+  summaryGrid: { flexDirection: 'row', gap: 12 },
+  summaryCard: { flex: 1, borderRadius: 16, borderWidth: 1, padding: 14 },
+  summaryHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  summaryLabel: { fontSize: 11, fontWeight: '500' },
+  summaryValue: { fontSize: 18, fontWeight: '600', marginTop: 6 },
+  alertsList: { gap: 12 },
+  alertCard: { padding: 16 },
+  alertContent: { flexDirection: 'row', gap: 12 },
   alertIcon: {
     width: 32,
     height: 32,
@@ -202,46 +230,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 2,
   },
-  alertText: {
-    flex: 1,
-  },
+  alertText: { flex: 1 },
   alertHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
   },
-  alertTime: {
-    fontSize: 10,
-  },
-  alertTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    marginTop: 6,
-    lineHeight: 18,
-  },
-  alertDescription: {
-    fontSize: 12,
-    lineHeight: 18,
-    marginTop: 4,
-  },
-  alertActions: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 12,
-  },
-  actionButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  actionButtonText: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  actionButtonTextSecondary: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
+  alertTime: { fontSize: 10 },
+  alertTitle: { fontSize: 13, fontWeight: '600', marginTop: 6, lineHeight: 18 },
+  alertDescription: { fontSize: 12, lineHeight: 18, marginTop: 4 },
+  alertActions: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  actionButton: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  actionButtonText: { fontSize: 11, fontWeight: '600' },
 });

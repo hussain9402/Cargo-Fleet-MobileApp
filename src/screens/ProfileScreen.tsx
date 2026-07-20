@@ -4,7 +4,7 @@ import { Bell, ChevronRight, Globe, LogOut, MapPin, Moon, Shield, User } from 'l
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useFleetData } from '../context/FleetDataContext';
-import { ROLE_LABELS } from '../config/permissions';
+import { ROLE_LABELS, can } from '../config/permissions';
 import { Avatar, Pill, SectionHeader, SettingGroup, SettingRow, Switch } from '../components/primitives';
 
 interface ProfileScreenProps {
@@ -27,6 +27,7 @@ export function ProfileScreen({ onLogout }: ProfileScreenProps) {
     .slice(0, 2)
     .toUpperCase();
   const roleLabel = user?.role ? ROLE_LABELS[user.role] : 'Fleet User';
+  const canManageFleet = can(user?.roles, 'vehicles:view') || can(user?.roles, 'drivers:view');
 
   const allRolesLabel =
     user?.roles && user.roles.length > 0
@@ -41,7 +42,7 @@ export function ProfileScreen({ onLogout }: ProfileScreenProps) {
           <Avatar initials={initials} size={64} />
           <Text style={[styles.profileName, { color: colors.foreground }]}>{displayName}</Text>
           <Text style={[styles.profileRole, { color: colors['muted-foreground'] }]}>{roleLabel}</Text>
-          <Pill tone="info">Enterprise</Pill>
+          {user?.company ? <Pill tone="info">{user.company.name}</Pill> : null}
         </View>
 
         {/* Account section */}
@@ -96,20 +97,50 @@ export function ProfileScreen({ onLogout }: ProfileScreenProps) {
           />
         </SettingGroup>
 
-        {/* Workspace section */}
-        <SectionHeader title="Workspace" />
-        <SettingGroup>
-          <SettingRow
-            icon={<MapPin size={18} color={colors['muted-foreground']} />}
-            title="Managed vehicles"
-            description={`${vehicles.length} vehicles`}
-          />
-          <SettingRow
-            icon={<User size={18} color={colors['muted-foreground']} />}
-            title="Managed drivers"
-            description={`${drivers.length} drivers`}
-          />
-        </SettingGroup>
+        {/* Workspace section — only for roles that manage company fleet */}
+        {(canManageFleet) && (
+          <>
+            <SectionHeader title="Workspace" />
+            <SettingGroup>
+              <SettingRow
+                icon={<MapPin size={18} color={colors['muted-foreground']} />}
+                title="Vehicles in scope"
+                description={`${vehicles.length} vehicles`}
+              />
+              <SettingRow
+                icon={<User size={18} color={colors['muted-foreground']} />}
+                title="Drivers in scope"
+                description={`${drivers.length} drivers`}
+              />
+            </SettingGroup>
+          </>
+        )}
+
+        {user?.roles?.includes('driver') && (
+          <>
+            <SectionHeader title="My assignment" />
+            <SettingGroup>
+              <SettingRow
+                icon={<MapPin size={18} color={colors['muted-foreground']} />}
+                title="Assigned vehicle"
+                description={vehicles[0] ? `${vehicles[0].name} · ${vehicles[0].plate}` : 'None linked yet'}
+              />
+            </SettingGroup>
+          </>
+        )}
+
+        {user?.roles?.includes('customer') && (
+          <>
+            <SectionHeader title="My shipments" />
+            <SettingGroup>
+              <SettingRow
+                icon={<MapPin size={18} color={colors['muted-foreground']} />}
+                title="Active tracking"
+                description="Only your shipments appear in this account"
+              />
+            </SettingGroup>
+          </>
+        )}
 
         {/* Support section */}
         <SectionHeader title="Support" />

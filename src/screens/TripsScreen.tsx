@@ -72,7 +72,7 @@ export function TripsScreen(_props: TripsScreenProps) {
   return (
     <ModuleScreen
       title="Trips"
-      subtitle={`${trips.length} total`}
+      subtitle={`${trips.length} in your scope`}
       loading={loading}
       offline={offline}
       onRefresh={refresh}

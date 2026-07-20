@@ -24,6 +24,7 @@ export type ApiDriver = {
   name: string;
   initials: string;
   vehicleId: string | null;
+  userId?: string | null;
   status: 'on-trip' | 'resting' | 'off-duty';
   safetyScore: number;
   phone: string;
@@ -39,6 +40,7 @@ export type ApiTrip = {
   ref: string;
   vehicleId: string | null;
   driverId: string | null;
+  customerUserId?: string | null;
   origin: string;
   destination: string;
   status: 'in-transit' | 'scheduled' | 'completed' | 'delayed';

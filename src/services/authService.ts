@@ -70,6 +70,37 @@ export async function register(input: {
   return data;
 }
 
+export async function startCompanySignup(input: {
+  email: string;
+  password: string;
+  fullName: string;
+  companyName: string;
+}) {
+  return authFetch<{ message: string; email: string }>(AUTH_ENDPOINTS.registerStart, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function verifyCompanySignup(input: {
+  email: string;
+  code: string;
+}): Promise<AuthSession> {
+  const data = await authFetch<AuthResponse>(AUTH_ENDPOINTS.registerVerify, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  await saveSession(data);
+  return data;
+}
+
+export async function resendCompanySignupOtp(email: string) {
+  return authFetch<{ message: string; email: string }>(AUTH_ENDPOINTS.registerResend, {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
 export async function login(input: { email: string; password: string }): Promise<AuthSession> {
   const data = await authFetch<AuthResponse>(AUTH_ENDPOINTS.login, {
     method: 'POST',

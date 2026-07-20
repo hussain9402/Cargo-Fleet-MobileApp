@@ -1,19 +1,36 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Layers, Locate, Search, Truck, X } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { fleetImages } from '../assets/images';
-import { FleetImage } from '../components/FleetImage';
-import { vehicles, getDriver } from '../data/mockData';
-import type { VehicleStatus } from '../data/types';
+import { useFleetData } from '../context/FleetDataContext';
+import { OsmMap, type MapMarker } from '../components/OsmMap';
 import { StatusBadge } from '../components/primitives';
+import {
+  DEFAULT_REGION,
+  geocodePlace,
+  lookupKnownLocation,
+  offsetCoord,
+  searchPlaces,
+  type GeocodeResult,
+  type LatLng,
+} from '../services/osmService';
+import type { ApiVehicle } from '../services/fleetService';
 import type { Nav } from '../types/navigation';
 
-const pinColor: Record<VehicleStatus, { bgColor: string; textColor: string }> = {
-  moving: { bgColor: '#4CAF50', textColor: '#FFFFFF' },
-  idle: { bgColor: '#FF9800', textColor: '#FFFFFF' },
-  maintenance: { bgColor: '#E85D5D', textColor: '#FFFFFF' },
-  offline: { bgColor: '#8A8A8A', textColor: '#FFFFFF' },
+type StatusFilter = 'All' | 'Moving' | 'Idle' | 'Maintenance';
+
+const pinColor: Record<ApiVehicle['status'], string> = {
+  moving: '#4CAF50',
+  idle: '#FF9800',
+  maintenance: '#E85D5D',
+  offline: '#8A8A8A',
 };
 
 interface FleetMapScreenProps {
@@ -22,37 +39,208 @@ interface FleetMapScreenProps {
 
 export function FleetMapScreen({ nav }: FleetMapScreenProps) {
   const { colors, theme } = useTheme();
-  const [selected, setSelected] = useState<string | null>('v1');
-  const active = vehicles.find((v) => v.id === selected) ?? null;
-  const activeDriver = active ? getDriver(active.driverId) : undefined;
+  const { vehicles, loading, getDriver } = useFleetData();
+  const [selected, setSelected] = useState<string | null>(null);
+  const [filter, setFilter] = useState<StatusFilter>('All');
+  const [coords, setCoords] = useState<Record<string, LatLng>>({});
+  const [resolving, setResolving] = useState(false);
+  const [query, setQuery] = useState('');
+  const [searchHits, setSearchHits] = useState<GeocodeResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [fitToken, setFitToken] = useState(0);
+  const [centerOn, setCenterOn] = useState<(LatLng & { zoom?: number }) | null>(null);
+  const [basemapKey, setBasemapKey] = useState(0);
+
+  const filtered = useMemo(() => {
+    if (filter === 'All') return vehicles;
+    const status = filter.toLowerCase() as ApiVehicle['status'];
+    return vehicles.filter((v) => v.status === status);
+  }, [vehicles, filter]);
+
+  // Resolve vehicle location strings → lat/lng via OSM (known list + Nominatim)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!vehicles.length) {
+        setCoords({});
+        return;
+      }
+      setResolving(true);
+      const next: Record<string, LatLng> = {};
+      const byPlace = new Map<string, number>();
+
+      for (const v of vehicles) {
+        const place = (v.location || v.destination || '').trim();
+        const known = place ? lookupKnownLocation(place) : null;
+        let point: LatLng | null = known;
+        if (!point && place) {
+          const geo = await geocodePlace(place);
+          if (geo) point = { lat: geo.lat, lng: geo.lng };
+        }
+        if (!point) {
+          // Deterministic fallback around the default corridor
+          const i = vehicles.indexOf(v);
+          point = offsetCoord(DEFAULT_REGION, i);
+        }
+        const key = `${point.lat.toFixed(3)},${point.lng.toFixed(3)}`;
+        const n = byPlace.get(key) ?? 0;
+        byPlace.set(key, n + 1);
+        next[v.id] = n === 0 ? point : offsetCoord(point, n);
+      }
+
+      if (!cancelled) {
+        setCoords(next);
+        setResolving(false);
+        setFitToken((t) => t + 1);
+        if (!selected && vehicles[0]) setSelected(vehicles[0].id);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [vehicles]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const markers: MapMarker[] = useMemo(
+    () =>
+      filtered
+        .map((v) => {
+          const c = coords[v.id];
+          if (!c) return null;
+          return {
+            id: v.id,
+            lat: c.lat,
+            lng: c.lng,
+            label: v.name,
+            color: pinColor[v.status],
+            selected: v.id === selected,
+          };
+        })
+        .filter(Boolean) as MapMarker[],
+    [filtered, coords, selected],
+  );
+
+  const active = filtered.find((v) => v.id === selected) ?? null;
+  const activeDriver = active?.driverId ? getDriver(active.driverId) : undefined;
+
+  const onSearch = useCallback(async (text: string) => {
+    setQuery(text);
+    if (text.trim().length < 2) {
+      setSearchHits([]);
+      return;
+    }
+    // Local vehicle match first
+    const local = vehicles.filter(
+      (v) =>
+        v.name.toLowerCase().includes(text.toLowerCase()) ||
+        v.plate.toLowerCase().includes(text.toLowerCase()) ||
+        v.location.toLowerCase().includes(text.toLowerCase()),
+    );
+    if (local.length) {
+      setSearchHits(
+        local.slice(0, 5).map((v) => ({
+          lat: coords[v.id]?.lat ?? DEFAULT_REGION.lat,
+          lng: coords[v.id]?.lng ?? DEFAULT_REGION.lng,
+          displayName: `${v.name} · ${v.plate} · ${v.location}`,
+        })),
+      );
+      return;
+    }
+    setSearching(true);
+    const hits = await searchPlaces(text, 5);
+    setSearchHits(hits);
+    setSearching(false);
+  }, [vehicles, coords]);
+
+  const pickSearchHit = (hit: GeocodeResult, index: number) => {
+    // If it matches a vehicle name in displayName, select that vehicle
+    const match = vehicles.find((v) => hit.displayName.startsWith(v.name));
+    if (match) {
+      setSelected(match.id);
+      const c = coords[match.id];
+      if (c) setCenterOn({ ...c, zoom: 12 });
+    } else {
+      setCenterOn({ lat: hit.lat, lng: hit.lng, zoom: 12 });
+    }
+    setSearchHits([]);
+    setQuery(hit.displayName.split(',')[0] ?? hit.displayName);
+    void index;
+  };
 
   return (
     <View style={[styles.container, { backgroundColor: colors.muted }]}>
-      <FleetImage
-        source={theme === 'dark' ? fleetImages.mapDark : fleetImages.mapLight}
-        label={theme === 'dark' ? 'map-dark' : 'map-light'}
-        style={styles.mapImage}
-        contentFit="cover"
+      <OsmMap
+        key={basemapKey}
+        markers={markers}
+        selectedId={selected}
+        dark={theme === 'dark'}
+        onMarkerPress={setSelected}
+        fitToken={fitToken}
+        centerOn={centerOn}
+        style={StyleSheet.absoluteFillObject}
       />
-      <View style={[styles.mapOverlay, { backgroundColor: theme === 'dark' ? 'rgba(0,0,0,0.15)' : 'rgba(255,255,255,0.1)' }]} />
+
+      {(loading || resolving) && (
+        <View style={[styles.loadingBadge, { backgroundColor: `${colors.card}F0`, borderColor: colors.border }]}>
+          <ActivityIndicator size="small" color={colors.primary} />
+          <Text style={[styles.loadingText, { color: colors.foreground }]}>
+            Loading OpenStreetMap…
+          </Text>
+        </View>
+      )}
 
       {/* Top controls */}
       <View style={styles.topControls}>
         <View style={[styles.searchBar, { backgroundColor: `${colors.card}F2`, borderColor: colors.border }]}>
           <Search size={16} color={colors['muted-foreground']} />
           <TextInput
-            placeholder="Search vehicles, drivers, routes"
+            placeholder="Search vehicles or places (OSM)"
             placeholderTextColor={colors['muted-foreground']}
+            value={query}
+            onChangeText={onSearch}
             style={[styles.searchInput, { color: colors.foreground }]}
+            autoCorrect={false}
+            returnKeyType="search"
           />
+          {!!query && (
+            <TouchableOpacity
+              onPress={() => {
+                setQuery('');
+                setSearchHits([]);
+              }}
+              accessibilityLabel="Clear search"
+            >
+              <X size={14} color={colors['muted-foreground']} />
+            </TouchableOpacity>
+          )}
         </View>
+
+        {searchHits.length > 0 && (
+          <View style={[styles.searchResults, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            {searching && (
+              <Text style={[styles.searchHint, { color: colors['muted-foreground'] }]}>Searching…</Text>
+            )}
+            {searchHits.map((hit, i) => (
+              <TouchableOpacity
+                key={`${hit.lat}-${hit.lng}-${i}`}
+                style={styles.searchHit}
+                onPress={() => pickSearchHit(hit, i)}
+              >
+                <Text style={[styles.searchHitText, { color: colors.foreground }]} numberOfLines={2}>
+                  {hit.displayName}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
         <View style={styles.filterButtons}>
-          {(['All', 'Moving', 'Idle', 'Maintenance'] as const).map((f, i) => (
+          {(['All', 'Moving', 'Idle', 'Maintenance'] as const).map((f) => (
             <TouchableOpacity
               key={f}
+              onPress={() => setFilter(f)}
               style={[
                 styles.filterButton,
-                i === 0
+                f === filter
                   ? { backgroundColor: colors.foreground }
                   : { backgroundColor: `${colors.card}F2`, borderColor: colors.border },
               ]}
@@ -60,7 +248,7 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
               <Text
                 style={[
                   styles.filterButtonText,
-                  i === 0 ? { color: colors.background } : { color: colors['muted-foreground'] },
+                  f === filter ? { color: colors.background } : { color: colors['muted-foreground'] },
                 ]}
               >
                 {f}
@@ -74,51 +262,31 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
       <View style={styles.mapActions}>
         <TouchableOpacity
           style={[styles.mapActionButton, { backgroundColor: `${colors.card}F2`, borderColor: colors.border }]}
-          accessibilityLabel="Map layers"
+          onPress={() => {
+            setBasemapKey((k) => k + 1);
+            setFitToken((t) => t + 1);
+          }}
+          accessibilityLabel="Reload map tiles"
         >
           <Layers size={16} color={colors.foreground} />
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.mapActionButton, { backgroundColor: `${colors.card}F2`, borderColor: colors.border }]}
-          accessibilityLabel="Recenter"
+          onPress={() => setFitToken((t) => t + 1)}
+          accessibilityLabel="Fit all vehicles"
         >
           <Locate size={16} color={colors.foreground} />
         </TouchableOpacity>
       </View>
 
-      {/* Pins */}
-      {vehicles.map((v) => {
-        const isActive = v.id === selected;
-        const color = pinColor[v.status];
-
-        return (
-          <TouchableOpacity
-            key={v.id}
-            onPress={() => setSelected(v.id)}
-            style={[styles.pin, { left: `${v.x}%`, top: `${v.y}%` }]}
-            accessibilityLabel={`${v.name} on map`}
-          >
-            <View
-              style={[
-                styles.pinDot,
-                {
-                  backgroundColor: color.bgColor,
-                  width: isActive ? 36 : 28,
-                  height: isActive ? 36 : 28,
-                  transform: [{ scale: isActive ? 1.1 : 1 }],
-                },
-              ]}
-            >
-              <Truck size={isActive ? 16 : 14} color={color.textColor} />
-            </View>
-            {isActive && (
-              <View style={[styles.pinLabel, { backgroundColor: colors.foreground }]}>
-                <Text style={[styles.pinLabelText, { color: colors.background }]}>{v.name}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        );
-      })}
+      <Text
+        style={[
+          styles.attribution,
+          { color: colors['muted-foreground'], bottom: active ? 200 : 10 },
+        ]}
+      >
+        © OpenStreetMap
+      </Text>
 
       {/* Selected vehicle sheet */}
       {active && (
@@ -129,13 +297,13 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
                 <View style={[styles.sheetVehicleIcon, { backgroundColor: colors.muted }]}>
                   <Truck size={20} color={colors['muted-foreground']} />
                 </View>
-                <View>
+                <View style={{ flex: 1 }}>
                   <View style={styles.sheetVehicleNameRow}>
                     <Text style={[styles.sheetVehicleName, { color: colors.foreground }]}>{active.name}</Text>
                     <StatusBadge status={active.status} />
                   </View>
                   <Text style={[styles.sheetVehicleDetails, { color: colors['muted-foreground'] }]}>
-                    {activeDriver?.name} · {active.plate}
+                    {activeDriver?.name ?? 'Unassigned'} · {active.plate}
                   </Text>
                 </View>
               </View>
@@ -166,7 +334,9 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
             </View>
 
             <Text style={[styles.sheetRoute, { color: colors['muted-foreground'] }]}>
-              <Text style={{ color: colors.foreground }}>{active.location}</Text> → {active.destination}
+              <Text style={{ color: colors.foreground }}>{active.location || '—'}</Text>
+              {' → '}
+              {active.destination || '—'}
             </Text>
 
             <TouchableOpacity
@@ -180,31 +350,35 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
           </View>
         </View>
       )}
+
+      {!loading && !vehicles.length && (
+        <View style={[styles.empty, { backgroundColor: `${colors.card}EE` }]}>
+          <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No vehicles to show</Text>
+          <Text style={[styles.emptyBody, { color: colors['muted-foreground'] }]}>
+            Fleet vehicles from your company will appear on the OpenStreetMap once loaded.
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    position: 'relative',
-  },
-  mapImage: {
+  container: { flex: 1, position: 'relative' },
+  loadingBadge: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: '100%',
-    height: '100%',
+    top: 140,
+    alignSelf: 'center',
+    zIndex: 30,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
   },
-  mapOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-  },
+  loadingText: { fontSize: 12, fontWeight: '500' },
   topControls: {
     position: 'absolute',
     top: 16,
@@ -221,25 +395,24 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
   },
-  searchInput: {
-    flex: 1,
-    fontSize: 13,
+  searchInput: { flex: 1, fontSize: 13, padding: 0 },
+  searchResults: {
+    marginTop: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    overflow: 'hidden',
   },
-  filterButtons: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 12,
-  },
+  searchHint: { fontSize: 11, padding: 10 },
+  searchHit: { paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E2E8F0' },
+  searchHitText: { fontSize: 12 },
+  filterButtons: { flexDirection: 'row', gap: 8, marginTop: 12 },
   filterButton: {
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
   },
-  filterButtonText: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
+  filterButtonText: { fontSize: 11, fontWeight: '500' },
   mapActions: {
     position: 'absolute',
     right: 16,
@@ -255,34 +428,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pin: {
+  attribution: {
     position: 'absolute',
-    zIndex: 10,
-    transform: [{ translateX: -14 }, { translateY: -14 }],
-  },
-  pinDot: {
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  pinLabel: {
-    position: 'absolute',
-    left: '50%',
-    top: '100%',
-    marginTop: 4,
-    transform: [{ translateX: -50 }],
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  pinLabelText: {
-    fontSize: 10,
-    fontWeight: '600',
+    left: 10,
+    bottom: 8,
+    zIndex: 15,
+    fontSize: 9,
   },
   vehicleSheet: {
     position: 'absolute',
@@ -307,11 +458,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 12,
   },
-  sheetVehicleInfo: {
-    flexDirection: 'row',
-    gap: 12,
-    flex: 1,
-  },
+  sheetVehicleInfo: { flexDirection: 'row', gap: 12, flex: 1 },
   sheetVehicleIcon: {
     width: 40,
     height: 40,
@@ -319,19 +466,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sheetVehicleNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  sheetVehicleName: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  sheetVehicleDetails: {
-    fontSize: 11,
-    marginTop: 2,
-  },
+  sheetVehicleNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  sheetVehicleName: { fontSize: 13, fontWeight: '600' },
+  sheetVehicleDetails: { fontSize: 11, marginTop: 2 },
   closeButton: {
     width: 28,
     height: 28,
@@ -345,34 +482,28 @@ const styles = StyleSheet.create({
     padding: 12,
     marginTop: 12,
   },
-  metric: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  metricValue: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  metricLabel: {
-    fontSize: 10,
-    marginTop: 2,
-  },
-  metricDivider: {
-    width: 1,
-    borderRightWidth: 1,
-  },
-  sheetRoute: {
-    fontSize: 11,
-    marginTop: 12,
-  },
+  metric: { flex: 1, alignItems: 'center' },
+  metricValue: { fontSize: 13, fontWeight: '600' },
+  metricLabel: { fontSize: 10, marginTop: 2 },
+  metricDivider: { width: 1, borderRightWidth: 1 },
+  sheetRoute: { fontSize: 11, marginTop: 12 },
   sheetButton: {
     marginTop: 12,
     paddingVertical: 10,
     borderRadius: 12,
     alignItems: 'center',
   },
-  sheetButtonText: {
-    fontSize: 13,
-    fontWeight: '600',
+  sheetButtonText: { fontSize: 13, fontWeight: '600' },
+  empty: {
+    position: 'absolute',
+    left: 24,
+    right: 24,
+    top: '40%',
+    zIndex: 25,
+    padding: 20,
+    borderRadius: 16,
+    alignItems: 'center',
   },
+  emptyTitle: { fontSize: 15, fontWeight: '600' },
+  emptyBody: { fontSize: 12, textAlign: 'center', marginTop: 6 },
 });
