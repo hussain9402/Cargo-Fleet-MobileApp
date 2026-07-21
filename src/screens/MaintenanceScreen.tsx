@@ -14,8 +14,8 @@ export function MaintenanceScreen() {
   const { vehicles, loading, offline, refresh, setVehicleStatus } = useFleetData();
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const canManage = can(user?.roles, 'maintenance:manage') || can(user?.roles, 'vehicles:maintenance');
-  const canReport = can(user?.roles, 'maintenance:report');
+  const canManage = can(user, 'maintenance:manage') || can(user, 'vehicles:maintenance');
+  const canReport = can(user, 'maintenance:report');
 
   // Needs attention: in maintenance, low health, or overdue service.
   const needsService = vehicles.filter(
@@ -34,13 +34,7 @@ export function MaintenanceScreen() {
   };
 
   return (
-    <ModuleScreen
-      title="Maintenance"
-      subtitle={`${needsService.length} vehicle(s) need attention`}
-      loading={loading}
-      offline={offline}
-      onRefresh={refresh}
-    >
+    <ModuleScreen loading={loading} offline={offline} onRefresh={refresh}>
       {needsService.map((v) => (
         <Card key={v.id}>
           <View style={styles.row}>

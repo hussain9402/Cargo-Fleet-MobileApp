@@ -10,10 +10,11 @@ import {
 import { Layers, Locate, Search, Truck, X } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { useFleetData } from '../context/FleetDataContext';
-import { OsmMap, type MapMarker } from '../components/OsmMap';
+import { OsmMap, type MapMarker, type MapRoute } from '../components/OsmMap';
 import { StatusBadge } from '../components/primitives';
 import {
   DEFAULT_REGION,
+  fetchDrivingRoute,
   geocodePlace,
   lookupKnownLocation,
   offsetCoord,
@@ -21,7 +22,11 @@ import {
   type GeocodeResult,
   type LatLng,
 } from '../services/osmService';
-import type { ApiVehicle } from '../services/fleetService';
+import { getLiveLocation } from '../services/locationService';
+import { showErrorSnackbar, showInfoSnackbar } from '../components/Snackbar';
+import { isLiveLocationFresh, type ApiVehicle } from '../services/fleetService';
+import { useAuth } from '../context/AuthContext';
+import { can } from '../config/permissions';
 import type { Nav } from '../types/navigation';
 
 type StatusFilter = 'All' | 'Moving' | 'Idle' | 'Maintenance';
@@ -39,10 +44,13 @@ interface FleetMapScreenProps {
 
 export function FleetMapScreen({ nav }: FleetMapScreenProps) {
   const { colors, theme } = useTheme();
-  const { vehicles, loading, getDriver } = useFleetData();
+  const { user } = useAuth();
+  const { vehicles, loading, getDriver, refreshQuiet, trips } = useFleetData();
+  const isDriver = can(user, 'trips:drive');
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState<StatusFilter>('All');
   const [coords, setCoords] = useState<Record<string, LatLng>>({});
+  const [liveIds, setLiveIds] = useState<Set<string>>(new Set());
   const [resolving, setResolving] = useState(false);
   const [query, setQuery] = useState('');
   const [searchHits, setSearchHits] = useState<GeocodeResult[]>([]);
@@ -50,6 +58,11 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
   const [fitToken, setFitToken] = useState(0);
   const [centerOn, setCenterOn] = useState<(LatLng & { zoom?: number }) | null>(null);
   const [basemapKey, setBasemapKey] = useState(0);
+  const [myLocation, setMyLocation] = useState<LatLng | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [routePoints, setRoutePoints] = useState<LatLng[]>([]);
+  const [destCoord, setDestCoord] = useState<(LatLng & { label: string }) | null>(null);
+  const [routing, setRouting] = useState(false);
 
   const filtered = useMemo(() => {
     if (filter === 'All') return vehicles;
@@ -57,28 +70,53 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
     return vehicles.filter((v) => v.status === status);
   }, [vehicles, filter]);
 
-  // Resolve vehicle location strings → lat/lng via OSM (known list + Nominatim)
+  // Poll fleet data so live GPS from drivers appears without a full-screen refresh
+  useEffect(() => {
+    const id = setInterval(() => {
+      void refreshQuiet();
+    }, 10_000);
+    return () => clearInterval(id);
+  }, [refreshQuiet]);
+
+  // Prefer live GPS; fall back to geocoded place names
   useEffect(() => {
     let cancelled = false;
     (async () => {
       if (!vehicles.length) {
         setCoords({});
+        setLiveIds(new Set());
         return;
       }
       setResolving(true);
       const next: Record<string, LatLng> = {};
+      const live = new Set<string>();
       const byPlace = new Map<string, number>();
 
       for (const v of vehicles) {
+        if (
+          v.lat != null &&
+          v.lng != null &&
+          Number.isFinite(v.lat) &&
+          Number.isFinite(v.lng) &&
+          isLiveLocationFresh(v.locationUpdatedAt)
+        ) {
+          next[v.id] = { lat: v.lat, lng: v.lng };
+          live.add(v.id);
+          continue;
+        }
+
         const place = (v.location || v.destination || '').trim();
-        const known = place ? lookupKnownLocation(place) : null;
+        const known = place && place !== 'Live tracking' ? lookupKnownLocation(place) : null;
         let point: LatLng | null = known;
-        if (!point && place) {
+        if (!point && place && place !== 'Live tracking') {
           const geo = await geocodePlace(place);
           if (geo) point = { lat: geo.lat, lng: geo.lng };
         }
+        // Stale GPS still better than nothing
+        if (!point && v.lat != null && v.lng != null) {
+          point = { lat: v.lat, lng: v.lng };
+        }
         if (!point) {
-          // Deterministic fallback around the default corridor
           const i = vehicles.indexOf(v);
           point = offsetCoord(DEFAULT_REGION, i);
         }
@@ -90,9 +128,8 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
 
       if (!cancelled) {
         setCoords(next);
+        setLiveIds(live);
         setResolving(false);
-        setFitToken((t) => t + 1);
-        if (!selected && vehicles[0]) setSelected(vehicles[0].id);
       }
     })();
     return () => {
@@ -100,27 +137,134 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
     };
   }, [vehicles]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const markers: MapMarker[] = useMemo(
-    () =>
-      filtered
-        .map((v) => {
-          const c = coords[v.id];
-          if (!c) return null;
-          return {
-            id: v.id,
-            lat: c.lat,
-            lng: c.lng,
-            label: v.name,
-            color: pinColor[v.status],
-            selected: v.id === selected,
-          };
-        })
-        .filter(Boolean) as MapMarker[],
-    [filtered, coords, selected],
-  );
+  // When a vehicle is selected, draw route: current location → destination
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadRoute() {
+      if (!selected) {
+        setRoutePoints([]);
+        setDestCoord(null);
+        setRouting(false);
+        return;
+      }
+
+      const vehicle = vehicles.find((v) => v.id === selected);
+      const from = coords[selected];
+      const linkedTrip = trips.find(
+        (t) =>
+          t.vehicleId === selected &&
+          (t.status === 'in-transit' || t.status === 'delayed' || t.status === 'scheduled'),
+      );
+      const destName = (vehicle?.destination || linkedTrip?.destination || '').trim();
+
+      if (!vehicle || !from || !destName || destName === '—' || destName === '-') {
+        setRoutePoints([]);
+        setDestCoord(null);
+        setRouting(false);
+        return;
+      }
+
+      setRouting(true);
+      const geo = await geocodePlace(destName);
+      if (cancelled) return;
+
+      if (!geo) {
+        setRoutePoints([]);
+        setDestCoord(null);
+        setRouting(false);
+        return;
+      }
+
+      const to = { lat: geo.lat, lng: geo.lng };
+      setDestCoord({ ...to, label: destName });
+      const routed = await fetchDrivingRoute(from, to);
+      if (cancelled) return;
+      setRoutePoints(routed.points);
+      setRouting(false);
+      setFitToken((t) => t + 1);
+    }
+
+    void loadRoute();
+    return () => {
+      cancelled = true;
+    };
+  }, [selected, coords, vehicles, trips]);
+
+  const routes: MapRoute[] = useMemo(() => {
+    if (!selected || routePoints.length < 2) return [];
+    return [{ id: `route-${selected}`, points: routePoints, color: '#0045DD' }];
+  }, [selected, routePoints]);
+
+  const markers: MapMarker[] = useMemo(() => {
+    const list = filtered
+      .map((v) => {
+        const c = coords[v.id];
+        if (!c) return null;
+        // When a vehicle is selected, keep others but de-emphasize via smaller selection
+        return {
+          id: v.id,
+          lat: c.lat,
+          lng: c.lng,
+          label: v.name,
+          color: pinColor[v.status],
+          selected: v.id === selected,
+          kind: 'vehicle' as const,
+        };
+      })
+      .filter(Boolean) as MapMarker[];
+
+    if (selected && destCoord) {
+      list.push({
+        id: '__dest__',
+        lat: destCoord.lat,
+        lng: destCoord.lng,
+        label: destCoord.label,
+        color: '#EF4444',
+        kind: 'destination',
+        selected: true,
+      });
+    }
+
+    if (myLocation) {
+      list.push({
+        id: '__me__',
+        lat: myLocation.lat,
+        lng: myLocation.lng,
+        label: 'You',
+        color: '#0045DD',
+        selected: true,
+        kind: 'user',
+      });
+    }
+    return list;
+  }, [filtered, coords, selected, myLocation, destCoord]);
+
+  const goToMyLocation = useCallback(async () => {
+    if (locating) return;
+    setLocating(true);
+    showInfoSnackbar('Getting your location…');
+    const result = await getLiveLocation();
+    setLocating(false);
+    if (!result.ok) {
+      showErrorSnackbar(result.message);
+      return;
+    }
+    setMyLocation(result.coord);
+    setCenterOn({ ...result.coord, zoom: 15 });
+    setSelected(null);
+  }, [locating]);
 
   const active = filtered.find((v) => v.id === selected) ?? null;
   const activeDriver = active?.driverId ? getDriver(active.driverId) : undefined;
+  const activeTrip = active
+    ? trips.find(
+        (t) =>
+          t.vehicleId === active.id &&
+          (t.status === 'in-transit' || t.status === 'delayed' || t.status === 'scheduled'),
+      )
+    : undefined;
+  const activeDestination = active?.destination || activeTrip?.destination || '';
 
   const onSearch = useCallback(async (text: string) => {
     setQuery(text);
@@ -171,19 +315,23 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
       <OsmMap
         key={basemapKey}
         markers={markers}
+        routes={routes}
         selectedId={selected}
         dark={theme === 'dark'}
-        onMarkerPress={setSelected}
+        onMarkerPress={(id) => {
+          if (id === '__dest__' || id === '__me__') return;
+          setSelected(id);
+        }}
         fitToken={fitToken}
         centerOn={centerOn}
         style={StyleSheet.absoluteFillObject}
       />
 
-      {(loading || resolving) && (
+      {(loading || resolving || routing) && (
         <View style={[styles.loadingBadge, { backgroundColor: `${colors.card}F0`, borderColor: colors.border }]}>
           <ActivityIndicator size="small" color={colors.primary} />
           <Text style={[styles.loadingText, { color: colors.foreground }]}>
-            Loading OpenStreetMap…
+            {routing ? 'Loading route…' : 'Loading OpenStreetMap…'}
           </Text>
         </View>
       )}
@@ -270,13 +418,21 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
         >
           <Layers size={16} color={colors.foreground} />
         </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.mapActionButton, { backgroundColor: `${colors.card}F2`, borderColor: colors.border }]}
-          onPress={() => setFitToken((t) => t + 1)}
-          accessibilityLabel="Fit all vehicles"
-        >
-          <Locate size={16} color={colors.foreground} />
-        </TouchableOpacity>
+        {/* Live GPS sharing is driver-only; locate button is also driver-only to avoid confusion */}
+        {isDriver ? (
+          <TouchableOpacity
+            style={[styles.mapActionButton, { backgroundColor: `${colors.card}F2`, borderColor: colors.border }]}
+            onPress={goToMyLocation}
+            disabled={locating}
+            accessibilityLabel="Go to my location"
+          >
+            {locating ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Locate size={16} color={colors.primary} />
+            )}
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       <Text
@@ -304,11 +460,16 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
                   </View>
                   <Text style={[styles.sheetVehicleDetails, { color: colors['muted-foreground'] }]}>
                     {activeDriver?.name ?? 'Unassigned'} · {active.plate}
+                    {liveIds.has(active.id) ? ' · Live' : ''}
                   </Text>
                 </View>
               </View>
               <TouchableOpacity
-                onPress={() => setSelected(null)}
+                onPress={() => {
+                setSelected(null);
+                setRoutePoints([]);
+                setDestCoord(null);
+              }}
                 style={styles.closeButton}
                 accessibilityLabel="Close"
               >
@@ -334,10 +495,21 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
             </View>
 
             <Text style={[styles.sheetRoute, { color: colors['muted-foreground'] }]}>
-              <Text style={{ color: colors.foreground }}>{active.location || '—'}</Text>
+              <Text style={{ color: colors.foreground }}>
+                {liveIds.has(active.id) ? 'Driver (live)' : active.location || 'Current'}
+              </Text>
               {' → '}
-              {active.destination || '—'}
+              {activeDestination || 'No destination'}
             </Text>
+            {routing ? (
+              <Text style={[styles.sheetRouteHint, { color: colors['muted-foreground'] }]}>
+                Drawing route to destination…
+              </Text>
+            ) : routePoints.length > 1 ? (
+              <Text style={[styles.sheetRouteHint, { color: colors.primary }]}>
+                Route shown on map
+              </Text>
+            ) : null}
 
             <TouchableOpacity
               onPress={() => nav.openVehicle(active.id)}
@@ -487,6 +659,7 @@ const styles = StyleSheet.create({
   metricLabel: { fontSize: 10, marginTop: 2 },
   metricDivider: { width: 1, borderRightWidth: 1 },
   sheetRoute: { fontSize: 11, marginTop: 12 },
+  sheetRouteHint: { fontSize: 11, marginTop: 6, fontWeight: '600' },
   sheetButton: {
     marginTop: 12,
     paddingVertical: 10,

@@ -4,9 +4,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ThemeProvider, useTheme } from '../theme/ThemeContext';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { FleetDataProvider } from '../context/FleetDataContext';
+import { PreferencesProvider } from '../context/PreferencesContext';
 import { AppStatusBar } from './AppStatusBar';
 import { Screen } from './Screen';
 import { BottomNav } from './BottomNav';
+import { AppHeader } from './AppHeader';
+import { AppDrawer } from './AppDrawer';
 import { DashboardScreen } from '../screens/DashboardScreen';
 import { FleetMapScreen } from '../screens/FleetMapScreen';
 import { TripsScreen } from '../screens/TripsScreen';
@@ -22,12 +25,17 @@ import { ShipmentsScreen } from '../screens/ShipmentsScreen';
 import { AdminScreen } from '../screens/AdminScreen';
 import { VehicleDetailScreen } from '../screens/VehicleDetailScreen';
 import { DriverDetailScreen } from '../screens/DriverDetailScreen';
+import { TripMapScreen } from '../screens/TripMapScreen';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { AuthScreen } from '../screens/AuthScreen';
 import { SplashScreen } from '../screens/SplashScreen';
 import { RoleSelectScreen } from '../screens/RoleSelectScreen';
-import { navForRoles } from '../config/navigation';
+import { screenTitleForTab, splitNavForUser } from '../config/navigation';
+import { can } from '../config/permissions';
 import type { Tab, Nav } from '../types/navigation';
+import { SnackbarHost } from './Snackbar';
+import { showInfoSnackbar } from './Snackbar';
+import { LiveLocationReporter } from './LiveLocationReporter';
 
 function renderTab(tab: Tab, nav: Nav, onLogout: () => void | Promise<void>) {
   switch (tab) {
@@ -66,10 +74,14 @@ function FleetAppContent() {
   const { colors } = useTheme();
   const { phase, user, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<Tab>('home');
-  const [detailView, setDetailView] = useState<{ type: 'vehicle' | 'driver'; id: string } | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [detailView, setDetailView] = useState<
+    { type: 'vehicle' | 'driver' | 'trip'; id: string } | null
+  >(null);
 
-  const navItems = useMemo(() => navForRoles(user?.roles), [user?.roles]);
-  const currentTab = navItems.some((i) => i.tab === activeTab) ? activeTab : 'home';
+  const { bottom, drawer, all } = useMemo(() => splitNavForUser(user), [user]);
+  const currentTab = all.some((i) => i.tab === activeTab) ? activeTab : 'home';
+  const currentLabel = screenTitleForTab(currentTab);
 
   const nav: Nav = {
     goTab: (t) => {
@@ -78,9 +90,15 @@ function FleetAppContent() {
     },
     openVehicle: (id) => setDetailView({ type: 'vehicle', id }),
     openDriver: (id) => setDetailView({ type: 'driver', id }),
+    openTrip: (id) => setDetailView({ type: 'trip', id }),
   };
 
   const handleBack = () => setDetailView(null);
+
+  const goTab = (t: Tab) => {
+    setDetailView(null);
+    setActiveTab(t);
+  };
 
   let content: React.ReactNode;
 
@@ -104,14 +122,35 @@ function FleetAppContent() {
         <DriverDetailScreen id={detailView.id} nav={nav} onBack={handleBack} />
       </Screen>
     );
+  } else if (detailView?.type === 'trip') {
+    content = (
+      <Screen>
+        <TripMapScreen id={detailView.id} nav={nav} onBack={handleBack} />
+      </Screen>
+    );
   } else {
     content = (
       <SafeAreaView
         edges={['top', 'left', 'right']}
         style={[styles.container, { backgroundColor: colors.background }]}
       >
+        <AppHeader
+          title={currentLabel}
+          subtitle={user?.company?.name}
+          onOpenMenu={() => setDrawerOpen(true)}
+          onNotifications={() => showInfoSnackbar('Notifications coming soon')}
+        />
         <View style={styles.screenContainer}>{renderTab(currentTab, nav, logout)}</View>
-        <BottomNav items={navItems} active={currentTab} onChange={setActiveTab} />
+        <BottomNav items={bottom} active={currentTab} onChange={goTab} />
+        <AppDrawer
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          items={drawer}
+          active={currentTab}
+          user={user}
+          onSelect={goTab}
+          onLogout={logout}
+        />
       </SafeAreaView>
     );
   }
@@ -120,19 +159,23 @@ function FleetAppContent() {
     <>
       {phase !== 'loading' && <AppStatusBar />}
       {content}
+      {phase === 'app' && can(user, 'trips:drive') ? <LiveLocationReporter /> : null}
+      <SnackbarHost />
     </>
   );
 }
 
 export function FleetApp() {
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <FleetDataProvider>
-          <FleetAppContent />
-        </FleetDataProvider>
-      </AuthProvider>
-    </ThemeProvider>
+    <PreferencesProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <FleetDataProvider>
+            <FleetAppContent />
+          </FleetDataProvider>
+        </AuthProvider>
+      </ThemeProvider>
+    </PreferencesProvider>
   );
 }
 

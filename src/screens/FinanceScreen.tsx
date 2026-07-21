@@ -30,13 +30,7 @@ export function FinanceScreen() {
   const money = (n: number) => `$${n.toLocaleString()}`;
 
   return (
-    <ModuleScreen
-      title="Finance"
-      subtitle="Revenue & costs from your company fleet"
-      loading={loading}
-      offline={offline}
-      onRefresh={refresh}
-    >
+    <ModuleScreen loading={loading} offline={offline} onRefresh={refresh}>
       <View style={styles.grid}>
         <StatCard label="Revenue" value={money(revenue)} unit="mo" style={styles.card} />
         <StatCard label="Profit" value={money(profit)} unit="mo" deltaTone={profit >= 0 ? 'up' : 'down'} style={styles.card} />

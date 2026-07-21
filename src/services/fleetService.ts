@@ -17,6 +17,10 @@ export type ApiVehicle = {
   odometer: number;
   health: number;
   nextService: string;
+  lat?: number | null;
+  lng?: number | null;
+  heading?: number | null;
+  locationUpdatedAt?: string | null;
 };
 
 export type ApiDriver = {
@@ -97,6 +101,26 @@ export async function fetchTrips(accessToken: string) {
   return data.trips;
 }
 
+export async function createTrip(
+  accessToken: string,
+  input: {
+    origin: string;
+    destination: string;
+    vehicleId?: string | null;
+    driverId?: string | null;
+    cargo?: string;
+    distance?: number;
+    departAt?: string;
+    arriveAt?: string;
+  },
+) {
+  const data = await authedFetch<{ trip: ApiTrip }>(API_ENDPOINTS.trips, accessToken, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return data.trip;
+}
+
 export async function updateTripStatus(
   accessToken: string,
   id: string,
@@ -110,12 +134,81 @@ export async function updateTripStatus(
   return data.trip;
 }
 
+export type TripWriteInput = {
+  origin: string;
+  destination: string;
+  vehicleId?: string | null;
+  driverId?: string | null;
+  cargo?: string;
+  distance?: number;
+  departAt?: string;
+  arriveAt?: string;
+};
+
+export async function updateTrip(accessToken: string, id: string, input: TripWriteInput) {
+  const data = await authedFetch<{ trip: ApiTrip }>(`${API_ENDPOINTS.trips}/${id}`, accessToken, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return data.trip;
+}
+
+export async function deleteTrip(accessToken: string, id: string) {
+  await authedFetch<{ ok: boolean }>(`${API_ENDPOINTS.trips}/${id}`, accessToken, {
+    method: 'DELETE',
+  });
+}
+
 export async function updateVehicleStatus(accessToken: string, id: string, status: ApiVehicle['status']) {
   const data = await authedFetch<{ vehicle: ApiVehicle }>(`${API_ENDPOINTS.vehicles}/${id}`, accessToken, {
     method: 'PATCH',
     body: JSON.stringify({ status }),
   });
   return data.vehicle;
+}
+
+export type LiveLocationReport = {
+  lat: number;
+  lng: number;
+  heading?: number;
+  speed?: number;
+  tripId?: string;
+};
+
+export async function reportLiveLocation(accessToken: string, input: LiveLocationReport) {
+  const data = await authedFetch<{
+    vehicle: ApiVehicle;
+    tripId: string;
+    reportedAt: string;
+  }>(API_ENDPOINTS.tracking, accessToken, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return data;
+}
+
+export type LiveLocation = {
+  vehicleId: string;
+  lat: number;
+  lng: number;
+  heading: number | null;
+  speed: number;
+  updatedAt: string | null;
+  name: string;
+  status: ApiVehicle['status'];
+};
+
+export async function fetchLiveLocations(accessToken: string) {
+  const data = await authedFetch<{ locations: LiveLocation[] }>(API_ENDPOINTS.tracking, accessToken);
+  return data.locations;
+}
+
+/** True if GPS was reported recently enough to trust on the map. */
+export function isLiveLocationFresh(updatedAt?: string | null, maxAgeMs = 15 * 60 * 1000) {
+  if (!updatedAt) return false;
+  const t = Date.parse(updatedAt);
+  if (Number.isNaN(t)) return false;
+  return Date.now() - t <= maxAgeMs;
 }
 
 export async function fetchCompanies(accessToken: string) {

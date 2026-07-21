@@ -4,7 +4,8 @@ import { useTheme } from '../theme/ThemeContext';
 import { Card } from './primitives';
 
 interface ModuleScreenProps {
-  title: string;
+  /** Optional — app bar already shows the screen name. */
+  title?: string;
   subtitle?: string;
   loading?: boolean;
   offline?: boolean;
@@ -24,12 +25,23 @@ export function ModuleScreen({ title, subtitle, loading, offline, onRefresh, chi
       }
     >
       <View style={styles.content}>
-        <View>
-          <Text style={[styles.title, { color: colors.foreground }]}>{title}</Text>
-          {subtitle ? (
-            <Text style={[styles.subtitle, { color: colors['muted-foreground'] }]}>{subtitle}</Text>
-          ) : null}
-        </View>
+        {title || subtitle ? (
+          <View>
+            {title ? (
+              <Text style={[styles.title, { color: colors.foreground }]}>{title}</Text>
+            ) : null}
+            {subtitle ? (
+              <Text
+                style={[
+                  styles.subtitle,
+                  { color: colors['muted-foreground'], marginTop: title ? 4 : 0 },
+                ]}
+              >
+                {subtitle}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
 
         {offline ? (
           <Card style={{ borderColor: colors.warning }}>
@@ -55,6 +67,6 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { padding: 16, paddingBottom: 24, gap: 16 },
   title: { fontSize: 20, fontWeight: '600' },
-  subtitle: { fontSize: 12, marginTop: 4 },
+  subtitle: { fontSize: 12 },
   loading: { paddingVertical: 40, alignItems: 'center' },
 });

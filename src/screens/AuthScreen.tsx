@@ -16,6 +16,7 @@ import { CargoLogo } from '../components/CargoLogo';
 import { Screen } from '../components/Screen';
 import { AuthField } from '../components/auth/AuthField';
 import { OtpInput } from '../components/auth/OtpInput';
+import { useSnackbar } from '../components/Snackbar';
 import { ApiError } from '../types/auth';
 
 type AuthMode = 'signin' | 'signup' | 'signup-verify' | 'forgot' | 'reset';
@@ -30,11 +31,10 @@ export function AuthScreen() {
     forgotPassword,
     resetPassword,
     isSubmitting,
-    authError,
-    authMessage,
     clearError,
     clearMessage,
   } = useAuth();
+  const snackbar = useSnackbar();
 
   const [mode, setMode] = useState<AuthMode>('signin');
   const [showPassword, setShowPassword] = useState(false);
@@ -46,38 +46,35 @@ export function AuthScreen() {
   const [fullName, setFullName] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [resetCode, setResetCode] = useState('');
-  const [localError, setLocalError] = useState<string | null>(null);
 
   const switchMode = (next: AuthMode) => {
     clearError();
     clearMessage();
-    setLocalError(null);
     setMode(next);
   };
 
   const handleSubmit = async () => {
     clearError();
     clearMessage();
-    setLocalError(null);
 
     try {
       if (mode === 'signin') {
         await login(email.trim(), password);
       } else if (mode === 'signup') {
         if (!agreedToTerms) {
-          setLocalError('Please agree to the Terms of Service and Privacy Policy');
+          snackbar.error('Please agree to the Terms of Service and Privacy Policy');
           return;
         }
         if (!fullName.trim() || !companyName.trim()) {
-          setLocalError('Enter your name and company name');
+          snackbar.error('Enter your name and company name');
           return;
         }
         if (password !== confirmPassword) {
-          setLocalError('Passwords do not match');
+          snackbar.error('Passwords do not match');
           return;
         }
         if (password.length < 6) {
-          setLocalError('Password must be at least 6 characters');
+          snackbar.error('Password must be at least 6 characters');
           return;
         }
         await startSignup(fullName.trim(), email.trim(), password, companyName.trim());
@@ -85,7 +82,7 @@ export function AuthScreen() {
         setMode('signup-verify');
       } else if (mode === 'signup-verify') {
         if (resetCode.length !== 6) {
-          setLocalError('Enter the 6-digit code from your email');
+          snackbar.error('Enter the 6-digit code from your email');
           return;
         }
         await verifySignup(email.trim(), resetCode.trim());
@@ -94,7 +91,7 @@ export function AuthScreen() {
         setMode('reset');
       } else if (mode === 'reset') {
         if (resetCode.length !== 6) {
-          setLocalError('Enter the 6-digit code from your email');
+          snackbar.error('Enter the 6-digit code from your email');
           return;
         }
         await resetPassword(email.trim(), resetCode.trim(), password);
@@ -105,12 +102,10 @@ export function AuthScreen() {
       }
     } catch (error) {
       if (!(error instanceof ApiError)) {
-        setLocalError('Something went wrong. Please try again.');
+        snackbar.error('Something went wrong. Please try again.');
       }
     }
   };
-
-  const displayError = localError || authError;
 
   const headerTitle =
     mode === 'signup'
@@ -193,28 +188,6 @@ export function AuthScreen() {
               {heroSubtitle}
             </Text>
           </View>
-
-          {displayError && (
-            <View
-              style={[
-                styles.banner,
-                { backgroundColor: `${colors.destructive}12`, borderColor: colors.destructive },
-              ]}
-            >
-              <Text style={[styles.bannerText, { color: colors.destructive }]}>{displayError}</Text>
-            </View>
-          )}
-
-          {authMessage && (
-            <View
-              style={[
-                styles.banner,
-                { backgroundColor: `${colors.success}12`, borderColor: colors.success },
-              ]}
-            >
-              <Text style={[styles.bannerText, { color: colors.success }]}>{authMessage}</Text>
-            </View>
-          )}
 
           <View style={styles.form}>
             {mode === 'signup' && (
@@ -424,16 +397,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
     maxWidth: 340,
-  },
-  banner: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-  },
-  bannerText: {
-    fontSize: 13,
-    textAlign: 'center',
-    lineHeight: 18,
   },
   form: {
     gap: 18,

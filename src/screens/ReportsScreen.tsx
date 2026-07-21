@@ -15,7 +15,7 @@ export function ReportsScreen() {
   const sections: { title: string; visible: boolean; rows: [string, string][] }[] = [
     {
       title: 'Fleet report',
-      visible: can(user?.roles, 'reports:fleet'),
+      visible: can(user, 'reports:fleet'),
       rows: [
         ['Total vehicles', `${summary?.vehicles.total ?? vehicles.length}`],
         ['Moving now', `${summary?.vehicles.moving ?? 0}`],
@@ -25,7 +25,7 @@ export function ReportsScreen() {
     },
     {
       title: 'Driver report',
-      visible: can(user?.roles, 'reports:driver'),
+      visible: can(user, 'reports:driver'),
       rows: [
         ['Total drivers', `${summary?.drivers.total ?? drivers.length}`],
         ['On trip', `${summary?.drivers.onTrip ?? 0}`],
@@ -35,7 +35,7 @@ export function ReportsScreen() {
     },
     {
       title: 'Maintenance report',
-      visible: can(user?.roles, 'reports:maintenance'),
+      visible: can(user, 'reports:maintenance'),
       rows: [
         ['Vehicles in service', `${vehicles.filter((v) => v.status === 'maintenance').length}`],
         ['Low health (<70%)', `${vehicles.filter((v) => v.health < 70).length}`],
@@ -43,7 +43,7 @@ export function ReportsScreen() {
     },
     {
       title: 'Finance report',
-      visible: can(user?.roles, 'reports:finance'),
+      visible: can(user, 'reports:finance'),
       rows: [
         ['Trips (billable)', `${trips.length}`],
         ['Completed', `${summary?.trips.completed ?? 0}`],
@@ -54,13 +54,7 @@ export function ReportsScreen() {
   const visible = sections.filter((s) => s.visible);
 
   return (
-    <ModuleScreen
-      title="Reports"
-      subtitle="Live snapshots for your role"
-      loading={loading}
-      offline={offline}
-      onRefresh={refresh}
-    >
+    <ModuleScreen loading={loading} offline={offline} onRefresh={refresh}>
       {visible.map((section) => (
         <View key={section.title}>
           <SectionHeader title={section.title} />

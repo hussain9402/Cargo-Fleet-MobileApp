@@ -159,6 +159,22 @@ export async function updateRole(accessToken: string, role: UserRole): Promise<A
   return data.user;
 }
 
+export async function updateProfile(
+  accessToken: string,
+  input: { name?: string; currentPassword?: string; newPassword?: string },
+): Promise<AuthUser> {
+  const data = await authFetch<{ user: AuthUser }>(
+    AUTH_ENDPOINTS.account,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+    accessToken,
+  );
+  await saveStoredUser(data.user);
+  return data.user;
+}
+
 export async function forgotPassword(email: string) {
   return authFetch<{ message: string }>(AUTH_ENDPOINTS.forgotPassword, {
     method: 'POST',

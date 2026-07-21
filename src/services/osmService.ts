@@ -36,6 +36,12 @@ const KNOWN_LOCATIONS: Array<{ match: string; coord: LatLng }> = [
   { match: 'reno', coord: { lat: 39.5296, lng: -119.8138 } },
   { match: 'bakersfield', coord: { lat: 35.3733, lng: -119.0187 } },
   { match: 'los angeles', coord: { lat: 34.0522, lng: -118.2437 } },
+  { match: 'chicago', coord: { lat: 41.8781, lng: -87.6298 } },
+  { match: 'dallas', coord: { lat: 32.7767, lng: -96.797 } },
+  { match: 'houston', coord: { lat: 29.7604, lng: -95.3698 } },
+  { match: 'phoenix', coord: { lat: 33.4484, lng: -112.074 } },
+  { match: 'denver', coord: { lat: 39.7392, lng: -104.9903 } },
+  { match: 'seattle', coord: { lat: 47.6062, lng: -122.3321 } },
   { match: 'depot', coord: { lat: 37.8044, lng: -122.2712 } },
   { match: 'bay 3', coord: { lat: 37.7955, lng: -122.283 } },
 ];
@@ -168,4 +174,79 @@ export async function searchPlaces(query: string, limit = 5): Promise<GeocodeRes
   } catch {
     return [];
   }
+}
+
+export type RouteResult = {
+  points: LatLng[];
+  distanceMeters: number;
+  durationSeconds: number;
+};
+
+/**
+ * Driving route between two points via the public OSRM demo server (OSM-based).
+ * Falls back to a straight line if routing fails.
+ */
+export async function fetchDrivingRoute(from: LatLng, to: LatLng): Promise<RouteResult> {
+  try {
+    const url =
+      `https://router.project-osrm.org/route/v1/driving/` +
+      `${from.lng},${from.lat};${to.lng},${to.lat}` +
+      `?overview=full&geometries=geojson`;
+    const response = await fetch(url, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) throw new Error('route failed');
+    const data = (await response.json()) as {
+      code?: string;
+      routes?: Array<{
+        distance: number;
+        duration: number;
+        geometry: { coordinates: [number, number][] };
+      }>;
+    };
+    const route = data.routes?.[0];
+    if (!route?.geometry?.coordinates?.length) throw new Error('empty route');
+    return {
+      points: route.geometry.coordinates.map(([lng, lat]) => ({ lat, lng })),
+      distanceMeters: route.distance,
+      durationSeconds: route.duration,
+    };
+  } catch {
+    return {
+      points: [from, to],
+      distanceMeters: 0,
+      durationSeconds: 0,
+    };
+  }
+}
+
+/** Point along a polyline at a 0–100 progress percentage. */
+export function pointAlongRoute(points: LatLng[], progressPct: number): LatLng | null {
+  if (!points.length) return null;
+  if (points.length === 1) return points[0];
+  const t = Math.max(0, Math.min(100, progressPct)) / 100;
+  if (t <= 0) return points[0];
+  if (t >= 1) return points[points.length - 1];
+
+  let total = 0;
+  const segs: number[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const d = Math.hypot(points[i].lat - points[i - 1].lat, points[i].lng - points[i - 1].lng);
+    segs.push(d);
+    total += d;
+  }
+  if (total <= 0) return points[0];
+
+  let remain = total * t;
+  for (let i = 0; i < segs.length; i++) {
+    if (remain <= segs[i] || i === segs.length - 1) {
+      const ratio = segs[i] === 0 ? 0 : remain / segs[i];
+      return {
+        lat: points[i].lat + (points[i + 1].lat - points[i].lat) * ratio,
+        lng: points[i].lng + (points[i + 1].lng - points[i].lng) * ratio,
+      };
+    }
+    remain -= segs[i];
+  }
+  return points[points.length - 1];
 }

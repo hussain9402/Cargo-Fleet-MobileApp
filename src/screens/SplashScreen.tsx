@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { View, StyleSheet, Animated } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { CargoLogo } from '../components/CargoLogo';
+import { brandColors } from '../theme/brand';
 
 export function SplashScreen() {
   const progress = useRef(new Animated.Value(0.35)).current;
@@ -48,7 +49,7 @@ export function SplashScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: brandColors.splash,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 32,
@@ -69,7 +70,7 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: brandColors.primary,
     borderRadius: 2,
   },
   progressRest: {

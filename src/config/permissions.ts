@@ -1,8 +1,8 @@
 /**
- * RBAC — client mirror of backend/app/lib/rbac/permissions.ts.
- * The backend remains the source of truth (it re-checks every request);
- * this copy is used to shape the UI (hide tabs/actions the user can't use).
- * Keep the two files in sync.
+ * RBAC — client helpers.
+ * Prefer `user.permissions` from the API (effective, after admin overrides).
+ * Falls back to the static ROLE_PERMISSIONS map when permissions are missing
+ * (offline / old sessions).
  */
 
 export const ROLES = [
@@ -105,16 +105,19 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'dashboard:view', 'tickets:manage', 'trips:view', 'tracking:view', 'shipments:track',
     'notifications:view', 'settings:profile',
   ],
-  // Drivers only see their own trips / vehicle (server enforces via drivers.user_id).
   driver: [
     'dashboard:view', 'trips:drive', 'tracking:own',
     'fuel:submit', 'maintenance:report', 'ai:view', 'notifications:view', 'settings:profile',
   ],
-  // Customers only see their own shipments (server enforces via trips.customer_user_id).
   customer: [
     'dashboard:view', 'shipments:track', 'tracking:own', 'billing:view',
     'notifications:view', 'settings:profile',
   ],
+};
+
+export type PermissionHolder = {
+  permissions?: readonly string[] | null;
+  roles?: UserRole[] | null;
 };
 
 export function roleCan(role: UserRole | null | undefined, permission: Permission): boolean {
@@ -124,11 +127,31 @@ export function roleCan(role: UserRole | null | undefined, permission: Permissio
   return perms.includes('*') || perms.includes(permission);
 }
 
-export function can(roles: UserRole[] | null | undefined, permission: Permission): boolean {
-  if (!roles || roles.length === 0) return false;
-  return roles.some((role) => roleCan(role, permission));
+function permissionsAllow(perms: readonly string[], permission: Permission): boolean {
+  return perms.includes('*') || perms.includes(permission);
 }
 
-export function canAny(roles: UserRole[] | null | undefined, permissions: Permission[]): boolean {
-  return permissions.some((permission) => can(roles, permission));
+/** Gate UI by effective server permissions when present; else fall back to role defaults. */
+export function can(
+  subject: PermissionHolder | UserRole[] | null | undefined,
+  permission: Permission,
+): boolean {
+  if (!subject) return false;
+
+  if (Array.isArray(subject)) {
+    return subject.some((role) => roleCan(role, permission));
+  }
+
+  if (Array.isArray(subject.permissions)) {
+    return permissionsAllow(subject.permissions, permission);
+  }
+
+  return can(subject.roles ?? null, permission);
+}
+
+export function canAny(
+  subject: PermissionHolder | UserRole[] | null | undefined,
+  permissions: Permission[],
+): boolean {
+  return permissions.some((permission) => can(subject, permission));
 }

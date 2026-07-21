@@ -30,10 +30,8 @@ export function SupportScreen() {
       prev.map((t) => (t.id === id ? { ...t, status: t.status === 'open' ? 'closed' : 'open' } : t)),
     );
 
-  const open = tickets.filter((t) => t.status === 'open').length;
-
   return (
-    <ModuleScreen title="Support" subtitle={`${open} open ticket(s)`}>
+    <ModuleScreen>
       <Card>
         <TextInput
           value={subject}

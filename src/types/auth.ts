@@ -1,6 +1,6 @@
-import type { UserRole } from '../config/permissions';
+import type { Permission, UserRole } from '../config/permissions';
 
-export type { UserRole };
+export type { UserRole, Permission };
 
 export type Company = {
   id: string;
@@ -15,6 +15,8 @@ export type AuthUser = {
   name: string;
   role: UserRole | null;
   roles: UserRole[];
+  /** Effective permissions from the server (role + workspace overrides). */
+  permissions?: Permission[];
   companyId: string | null;
   company: Company | null;
 };

@@ -1,11 +1,11 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { Bell, ChevronRight, Sparkles } from 'lucide-react-native';
+import { ChevronRight, Sparkles } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useFleetData } from '../context/FleetDataContext';
 import { Card, SectionHeader, StatCard } from '../components/primitives';
-import { navForRoles } from '../config/navigation';
+import { navForUser } from '../config/navigation';
 import { ROLE_LABELS, can } from '../config/permissions';
 import type { Nav } from '../types/navigation';
 
@@ -27,7 +27,7 @@ export function DashboardScreen({ nav }: DashboardScreenProps) {
 
   const roleLabel = user?.role ? ROLE_LABELS[user.role] : 'Fleet User';
   const firstName = (user?.name ?? 'there').split(' ')[0];
-  const quickAccess = navForRoles(user?.roles).filter(
+  const quickAccess = navForUser(user).filter(
     (e) => e.tab !== 'home' && e.tab !== 'profile',
   );
   const isOwnScope =
@@ -67,13 +67,6 @@ export function DashboardScreen({ nav }: DashboardScreenProps) {
               </Text>
             ) : null}
           </View>
-          <TouchableOpacity
-            style={[styles.iconButton, { backgroundColor: colors.card, borderColor: colors.border }]}
-            accessibilityLabel="Notifications"
-          >
-            <Bell size={16} color={colors.foreground} />
-            <View style={[styles.notificationDot, { backgroundColor: colors.destructive }]} />
-          </TouchableOpacity>
         </View>
 
         {offline ? (
@@ -102,7 +95,7 @@ export function DashboardScreen({ nav }: DashboardScreenProps) {
           </Card>
         )}
 
-        {can(user?.roles, 'ai:view') ? (
+        {can(user, 'ai:view') ? (
           <Card
             onPress={() => nav.goTab('ai')}
             style={[styles.aiCard, { backgroundColor: colors.accent, borderColor: colors.primary }]}
@@ -160,15 +153,6 @@ const styles = StyleSheet.create({
   greeting: { fontSize: 11, fontWeight: '500' },
   title: { fontSize: 18, fontWeight: '600', marginTop: 2 },
   company: { fontSize: 11, marginTop: 2 },
-  iconButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  notificationDot: { position: 'absolute', top: 8, right: 8, width: 6, height: 6, borderRadius: 3 },
   loading: { paddingVertical: 32, alignItems: 'center' },
   statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   statCard: { width: '47%', flexGrow: 1 },

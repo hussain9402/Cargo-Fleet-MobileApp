@@ -27,6 +27,7 @@ export const AUTH_ENDPOINTS = {
   forgotPassword: `${API_URL}/api/v1/auth/forgot-password`,
   resetPassword: `${API_URL}/api/v1/auth/reset-password`,
   google: `${API_URL}/api/v1/auth/google`,
+  account: `${API_URL}/api/v1/account`,
 } as const;
 
 export const API_ENDPOINTS = {
@@ -36,6 +37,7 @@ export const API_ENDPOINTS = {
   trips: `${API_URL}/api/v1/trips`,
   companies: `${API_URL}/api/v1/companies`,
   audit: `${API_URL}/api/v1/audit`,
+  tracking: `${API_URL}/api/v1/tracking`,
 } as const;
 
 export const GOOGLE_AUTH = {

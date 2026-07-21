@@ -16,13 +16,7 @@ export function DriversScreen() {
   const { drivers, vehicles, loading, offline, refresh } = useFleetData();
 
   return (
-    <ModuleScreen
-      title="Drivers"
-      subtitle={`${drivers.length} team members`}
-      loading={loading}
-      offline={offline}
-      onRefresh={refresh}
-    >
+    <ModuleScreen loading={loading} offline={offline} onRefresh={refresh}>
       {drivers.map((d) => {
         const vehicle = vehicles.find((v) => v.id === d.vehicleId);
         return (

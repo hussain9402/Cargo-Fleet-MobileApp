@@ -40,12 +40,7 @@ export function AdminScreen() {
   }, [accessToken]);
 
   return (
-    <ModuleScreen
-      title="Platform Admin"
-      subtitle={`${companies.length} company(ies)`}
-      loading={loading}
-      onRefresh={load}
-    >
+    <ModuleScreen loading={loading} onRefresh={load}>
       {error ? (
         <Card style={{ borderColor: colors.destructive }}>
           <Text style={{ color: colors.destructive, fontSize: 12 }}>{error}</Text>

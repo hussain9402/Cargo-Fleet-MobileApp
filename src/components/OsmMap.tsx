@@ -2,6 +2,8 @@ import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { DEFAULT_REGION, OSM_ATTRIBUTION, OSM_TILE_URL } from '../services/osmService';
 
+export type MapMarkerKind = 'vehicle' | 'origin' | 'destination' | 'progress' | 'pin' | 'user';
+
 export type MapMarker = {
   id: string;
   lat: number;
@@ -9,10 +11,18 @@ export type MapMarker = {
   label: string;
   color: string;
   selected?: boolean;
+  kind?: MapMarkerKind;
+};
+
+export type MapRoute = {
+  id: string;
+  points: { lat: number; lng: number }[];
+  color?: string;
 };
 
 type OsmMapProps = {
   markers: MapMarker[];
+  routes?: MapRoute[];
   selectedId?: string | null;
   dark?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -66,10 +76,17 @@ function buildHtml(dark: boolean) {
       border: 2.5px solid #fff;
       box-shadow: 0 2px 8px rgba(0,0,0,0.28);
       transform: translate(-50%, -50%);
+      color: #fff; font: 700 12px/1 system-ui,sans-serif;
     }
     .cf-pin.selected {
       width: 40px; height: 40px;
-      box-shadow: 0 0 0 4px rgba(46,100,229,0.35), 0 2px 10px rgba(0,0,0,0.35);
+      box-shadow: 0 0 0 4px rgba(0,69,221,0.35), 0 2px 10px rgba(0,0,0,0.35);
+    }
+    .cf-pin.kind-origin, .cf-pin.kind-destination {
+      border-radius: 10px;
+    }
+    .cf-pin.kind-user {
+      box-shadow: 0 0 0 6px rgba(0,69,221,0.28), 0 2px 8px rgba(0,0,0,0.28);
     }
     .cf-label {
       position: absolute; left: 50%; top: 100%; margin-top: 4px;
@@ -94,24 +111,41 @@ function buildHtml(dark: boolean) {
     }).addTo(map);
 
     const markersById = {};
-    let layer = L.layerGroup().addTo(map);
+    let markerLayer = L.layerGroup().addTo(map);
+    let routeLayer = L.layerGroup().addTo(map);
+    let routePoints = [];
 
     function post(type, payload) {
       const msg = JSON.stringify({ type, payload });
       if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(msg);
     }
 
+    function truckSvg() {
+      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>';
+    }
+
+    function pinInner(m) {
+      const kind = m.kind || 'vehicle';
+      if (kind === 'origin') return 'A';
+      if (kind === 'destination') return 'B';
+      if (kind === 'user') {
+        return '<span style="width:10px;height:10px;border-radius:999px;background:#fff;display:block"></span>';
+      }
+      if (kind === 'progress' || kind === 'vehicle') return truckSvg();
+      return '';
+    }
+
     function makeIcon(m) {
       const selected = m.selected ? ' selected' : '';
-      const label = m.selected
+      const kind = m.kind || 'vehicle';
+      const label = m.selected || kind === 'origin' || kind === 'destination'
         ? '<div class="cf-label">' + escapeHtml(m.label) + '</div>'
         : '';
       return L.divIcon({
         className: '',
         iconSize: [0, 0],
-        html: '<div class="cf-pin' + selected + '" style="background:' + m.color + '">' +
-          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>' +
-          label + '</div>',
+        html: '<div class="cf-pin kind-' + kind + selected + '" style="background:' + m.color + '">' +
+          pinInner(m) + label + '</div>',
       });
     }
 
@@ -124,19 +158,39 @@ function buildHtml(dark: boolean) {
     }
 
     function setMarkers(list) {
-      layer.clearLayers();
+      markerLayer.clearLayers();
       Object.keys(markersById).forEach((k) => delete markersById[k]);
       (list || []).forEach(function (m) {
         if (typeof m.lat !== 'number' || typeof m.lng !== 'number') return;
         const marker = L.marker([m.lat, m.lng], { icon: makeIcon(m) });
         marker.on('click', function () { post('markerPress', { id: m.id }); });
-        marker.addTo(layer);
+        marker.addTo(markerLayer);
         markersById[m.id] = marker;
       });
     }
 
+    function setRoutes(list) {
+      routeLayer.clearLayers();
+      routePoints = [];
+      (list || []).forEach(function (r) {
+        const latlngs = (r.points || [])
+          .filter(function (p) { return typeof p.lat === 'number' && typeof p.lng === 'number'; })
+          .map(function (p) { return [p.lat, p.lng]; });
+        if (latlngs.length < 2) return;
+        L.polyline(latlngs, {
+          color: r.color || '#0045DD',
+          weight: 5,
+          opacity: 0.9,
+          lineJoin: 'round',
+          lineCap: 'round',
+        }).addTo(routeLayer);
+        latlngs.forEach(function (ll) { routePoints.push(L.latLng(ll[0], ll[1])); });
+      });
+    }
+
     function fitAll() {
-      const pts = Object.values(markersById).map(function (m) { return m.getLatLng(); });
+      const pts = Object.values(markersById).map(function (m) { return m.getLatLng(); })
+        .concat(routePoints);
       if (!pts.length) {
         map.setView([${DEFAULT_REGION.lat}, ${DEFAULT_REGION.lng}], ${DEFAULT_REGION.zoom});
         return;
@@ -145,7 +199,7 @@ function buildHtml(dark: boolean) {
         map.setView(pts[0], 12);
         return;
       }
-      map.fitBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: 13 });
+      map.fitBounds(L.latLngBounds(pts), { padding: [56, 56], maxZoom: 13 });
     }
 
     function centerOn(lat, lng, zoom) {
@@ -157,6 +211,7 @@ function buildHtml(dark: boolean) {
         var data = typeof raw === 'string' ? JSON.parse(raw) : raw;
         if (!data || !data.type) return;
         if (data.type === 'setMarkers') setMarkers(data.payload);
+        if (data.type === 'setRoutes') setRoutes(data.payload);
         if (data.type === 'fitAll') fitAll();
         if (data.type === 'centerOn') centerOn(data.payload.lat, data.payload.lng, data.payload.zoom);
       } catch (e) {}
@@ -173,11 +228,11 @@ function buildHtml(dark: boolean) {
 
 function MissingNativeModule({ dark }: { dark?: boolean }) {
   return (
-    <View style={[styles.fallback, { backgroundColor: dark ? '#1A1A2E' : '#E8EEF5' }]}>
-      <Text style={[styles.fallbackTitle, { color: dark ? '#F5F5F5' : '#0F172A' }]}>
+    <View style={[styles.fallback, { backgroundColor: dark ? '#121212' : '#F0F3FA' }]}>
+      <Text style={[styles.fallbackTitle, { color: dark ? '#F1F5F9' : '#0F172A' }]}>
         Map needs a rebuild
       </Text>
-      <Text style={[styles.fallbackBody, { color: dark ? '#A1A1AA' : '#64748B' }]}>
+      <Text style={[styles.fallbackBody, { color: dark ? '#94A3B8' : '#64748B' }]}>
         OpenStreetMap needs WebView in the native app.
         {'\n\n'}
         Quick fix: in Metro press <Text style={styles.mono}>s</Text> → use Expo Go.
@@ -212,6 +267,7 @@ class WebViewErrorBoundary extends Component<
 
 function OsmMapInner({
   markers,
+  routes = [],
   selectedId,
   dark = false,
   style,
@@ -238,9 +294,18 @@ function OsmMapInner({
     send('setMarkers', list);
   }, [markers, selectedId, send]);
 
+  const pushRoutes = React.useCallback(() => {
+    if (!readyRef.current) return;
+    send('setRoutes', routes);
+  }, [routes, send]);
+
   React.useEffect(() => {
     pushMarkers();
   }, [pushMarkers]);
+
+  React.useEffect(() => {
+    pushRoutes();
+  }, [pushRoutes]);
 
   React.useEffect(() => {
     if (!readyRef.current || !fitToken) return;
@@ -262,6 +327,7 @@ function OsmMapInner({
         if (data.type === 'ready') {
           readyRef.current = true;
           pushMarkers();
+          pushRoutes();
           send('fitAll');
         }
         if (data.type === 'markerPress' && data.payload?.id) {
@@ -271,7 +337,7 @@ function OsmMapInner({
         // ignore
       }
     },
-    [onMarkerPress, pushMarkers, send],
+    [onMarkerPress, pushMarkers, pushRoutes, send],
   );
 
   return (

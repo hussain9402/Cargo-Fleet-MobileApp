@@ -20,16 +20,8 @@ export function ShipmentsScreen() {
   const { colors } = useTheme();
   const { trips, loading, offline, refresh } = useFleetData();
 
-  const active = trips.filter((t) => t.status !== 'completed');
-
   return (
-    <ModuleScreen
-      title="Shipments"
-      subtitle={`${active.length} of your shipment(s)`}
-      loading={loading}
-      offline={offline}
-      onRefresh={refresh}
-    >
+    <ModuleScreen loading={loading} offline={offline} onRefresh={refresh}>
       {trips.map((t) => (
         <Card key={t.id}>
           <View style={styles.headerRow}>

@@ -9,18 +9,23 @@ import React, {
 } from 'react';
 import { useAuth } from './AuthContext';
 import {
+  createTrip as apiCreateTrip,
+  deleteTrip as apiDeleteTrip,
   fetchDashboard,
   fetchDrivers,
   fetchTrips,
   fetchVehicles,
+  updateTrip as apiUpdateTrip,
   updateTripStatus as apiUpdateTripStatus,
   updateVehicleStatus as apiUpdateVehicleStatus,
   type ApiDriver,
   type ApiTrip,
   type ApiVehicle,
   type DashboardSummary,
+  type TripWriteInput,
 } from '../services/fleetService';
 import { devWarn } from '../utils/devLog';
+import { showErrorSnackbar, showSuccessSnackbar } from '../components/Snackbar';
 
 interface FleetDataContextType {
   loading: boolean;
@@ -31,10 +36,16 @@ interface FleetDataContextType {
   drivers: ApiDriver[];
   trips: ApiTrip[];
   refresh: () => Promise<void>;
+  createTrip: (input: TripWriteInput) => Promise<ApiTrip>;
+  updateTrip: (id: string, input: TripWriteInput) => Promise<ApiTrip>;
+  deleteTrip: (id: string) => Promise<void>;
   setTripStatus: (id: string, status: ApiTrip['status'], progress?: number) => Promise<void>;
   setVehicleStatus: (id: string, status: ApiVehicle['status']) => Promise<void>;
   getVehicle: (id: string | null) => ApiVehicle | undefined;
   getDriver: (id: string | null) => ApiDriver | undefined;
+  patchVehicle: (vehicle: ApiVehicle) => void;
+  /** Quiet refresh (no loading spinner) — used for live map polling. */
+  refreshQuiet: () => Promise<void>;
 }
 
 const FleetDataContext = createContext<FleetDataContextType | undefined>(undefined);
@@ -69,6 +80,7 @@ export function FleetDataProvider({ children }: { children: ReactNode }) {
       devWarn('Fleet data load failed', err);
       setError('Unable to load fleet data');
       setOffline(true);
+      showErrorSnackbar('Unable to load fleet data');
     } finally {
       setLoading(false);
     }
@@ -78,11 +90,92 @@ export function FleetDataProvider({ children }: { children: ReactNode }) {
     load();
   }, [load]);
 
+  const refreshQuiet = useCallback(async () => {
+    if (!accessToken) return;
+    try {
+      const [veh, trp] = await Promise.all([
+        fetchVehicles(accessToken).catch(() => null),
+        fetchTrips(accessToken).catch(() => null),
+      ]);
+      if (veh) setVehicles(veh);
+      if (trp) setTrips(trp);
+      setOffline(false);
+    } catch (err) {
+      devWarn('Quiet fleet refresh failed', err);
+    }
+  }, [accessToken]);
+
+  const patchVehicle = useCallback((vehicle: ApiVehicle) => {
+    setVehicles((prev) => {
+      const idx = prev.findIndex((v) => v.id === vehicle.id);
+      if (idx === -1) return [vehicle, ...prev];
+      const next = [...prev];
+      next[idx] = vehicle;
+      return next;
+    });
+  }, []);
+
+  const createTrip = useCallback(
+    async (input: TripWriteInput) => {
+      if (!accessToken) throw new Error('Not signed in');
+      try {
+        const trip = await apiCreateTrip(accessToken, input);
+        setTrips((prev) => [trip, ...prev]);
+        showSuccessSnackbar(`Trip ${trip.ref} created`);
+        return trip;
+      } catch (err) {
+        devWarn('Trip create failed', err);
+        showErrorSnackbar('Unable to create trip');
+        throw err;
+      }
+    },
+    [accessToken],
+  );
+
+  const updateTrip = useCallback(
+    async (id: string, input: TripWriteInput) => {
+      if (!accessToken) throw new Error('Not signed in');
+      try {
+        const trip = await apiUpdateTrip(accessToken, id, input);
+        setTrips((prev) => prev.map((t) => (t.id === id ? trip : t)));
+        showSuccessSnackbar(`Trip ${trip.ref} updated`);
+        return trip;
+      } catch (err) {
+        devWarn('Trip edit failed', err);
+        showErrorSnackbar('Unable to update trip');
+        throw err;
+      }
+    },
+    [accessToken],
+  );
+
+  const deleteTrip = useCallback(
+    async (id: string) => {
+      if (!accessToken) throw new Error('Not signed in');
+      try {
+        await apiDeleteTrip(accessToken, id);
+        setTrips((prev) => prev.filter((t) => t.id !== id));
+        showSuccessSnackbar('Trip deleted');
+      } catch (err) {
+        devWarn('Trip delete failed', err);
+        showErrorSnackbar('Unable to delete trip');
+        throw err;
+      }
+    },
+    [accessToken],
+  );
+
   const setTripStatus = useCallback(
     async (id: string, status: ApiTrip['status'], progress?: number) => {
       if (!accessToken) return;
-      const updated = await apiUpdateTripStatus(accessToken, id, status, progress);
-      setTrips((prev) => prev.map((t) => (t.id === id ? updated : t)));
+      try {
+        const updated = await apiUpdateTripStatus(accessToken, id, status, progress);
+        setTrips((prev) => prev.map((t) => (t.id === id ? updated : t)));
+      } catch (err) {
+        devWarn('Trip update failed', err);
+        showErrorSnackbar('Unable to update trip');
+        throw err;
+      }
     },
     [accessToken],
   );
@@ -90,8 +183,14 @@ export function FleetDataProvider({ children }: { children: ReactNode }) {
   const setVehicleStatus = useCallback(
     async (id: string, status: ApiVehicle['status']) => {
       if (!accessToken) return;
-      const updated = await apiUpdateVehicleStatus(accessToken, id, status);
-      setVehicles((prev) => prev.map((v) => (v.id === id ? updated : v)));
+      try {
+        const updated = await apiUpdateVehicleStatus(accessToken, id, status);
+        setVehicles((prev) => prev.map((v) => (v.id === id ? updated : v)));
+      } catch (err) {
+        devWarn('Vehicle update failed', err);
+        showErrorSnackbar('Unable to update vehicle');
+        throw err;
+      }
     },
     [accessToken],
   );
@@ -115,12 +214,35 @@ export function FleetDataProvider({ children }: { children: ReactNode }) {
       drivers,
       trips,
       refresh: load,
+      createTrip,
+      updateTrip,
+      deleteTrip,
       setTripStatus,
       setVehicleStatus,
       getVehicle,
       getDriver,
+      patchVehicle,
+      refreshQuiet,
     }),
-    [loading, error, offline, summary, vehicles, drivers, trips, load, setTripStatus, setVehicleStatus, getVehicle, getDriver],
+    [
+      loading,
+      error,
+      offline,
+      summary,
+      vehicles,
+      drivers,
+      trips,
+      load,
+      createTrip,
+      updateTrip,
+      deleteTrip,
+      setTripStatus,
+      setVehicleStatus,
+      getVehicle,
+      getDriver,
+      patchVehicle,
+      refreshQuiet,
+    ],
   );
 
   return <FleetDataContext.Provider value={value}>{children}</FleetDataContext.Provider>;

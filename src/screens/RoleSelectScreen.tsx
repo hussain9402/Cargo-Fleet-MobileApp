@@ -39,7 +39,7 @@ const roles: { id: UserRole; title: string; description: string; icon: typeof La
 
 export function RoleSelectScreen() {
   const { colors } = useTheme();
-  const { setRole, isSubmitting, authError } = useAuth();
+  const { setRole, isSubmitting } = useAuth();
   const [selected, setSelected] = useState<UserRole>('fleet_manager');
 
   const handleContinue = async () => {
@@ -59,12 +59,6 @@ export function RoleSelectScreen() {
             Choose the role that best describes your work.
           </Text>
         </View>
-
-        {authError && (
-          <View style={[styles.errorBox, { backgroundColor: `${colors.destructive}15`, borderColor: colors.destructive }]}>
-            <Text style={[styles.errorText, { color: colors.destructive }]}>{authError}</Text>
-          </View>
-        )}
 
         <View style={styles.roles}>
           {roles.map((role) => {
@@ -152,15 +146,6 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 13,
-  },
-  errorBox: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-  },
-  errorText: {
-    fontSize: 13,
-    textAlign: 'center',
   },
   roles: {
     gap: 12,

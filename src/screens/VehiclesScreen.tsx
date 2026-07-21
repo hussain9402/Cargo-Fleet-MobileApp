@@ -22,7 +22,7 @@ export function VehiclesScreen() {
   const { vehicles, drivers, loading, offline, refresh, setVehicleStatus } = useFleetData();
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const canManage = can(user?.roles, 'vehicles:manage') || can(user?.roles, 'vehicles:maintenance');
+  const canManage = can(user, 'vehicles:manage') || can(user, 'vehicles:maintenance');
 
   const cycleStatus = async (v: ApiVehicle) => {
     setBusyId(v.id);
@@ -36,13 +36,7 @@ export function VehiclesScreen() {
   };
 
   return (
-    <ModuleScreen
-      title="Vehicles"
-      subtitle={`${vehicles.length} in your scope`}
-      loading={loading}
-      offline={offline}
-      onRefresh={refresh}
-    >
+    <ModuleScreen loading={loading} offline={offline} onRefresh={refresh}>
       {vehicles.map((v) => {
         const driver = drivers.find((d) => d.id === v.driverId);
         return (
