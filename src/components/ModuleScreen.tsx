@@ -1,7 +1,8 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, RefreshControl } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { Card } from './primitives';
+import { ScreenSkeleton, type SkeletonVariant } from './Skeleton';
 
 interface ModuleScreenProps {
   /** Optional — app bar already shows the screen name. */
@@ -9,19 +10,52 @@ interface ModuleScreenProps {
   subtitle?: string;
   loading?: boolean;
   offline?: boolean;
-  onRefresh?: () => void;
+  onRefresh?: () => void | Promise<void>;
+  /** Skeleton layout while loading. Default: list. */
+  skeleton?: SkeletonVariant;
+  skeletonRows?: number;
   children: React.ReactNode;
 }
 
-export function ModuleScreen({ title, subtitle, loading, offline, onRefresh, children }: ModuleScreenProps) {
+export function ModuleScreen({
+  title,
+  subtitle,
+  loading,
+  offline,
+  onRefresh,
+  skeleton = 'list',
+  skeletonRows,
+  children,
+}: ModuleScreenProps) {
   const { colors } = useTheme();
+  const [pulling, setPulling] = useState(false);
+
+  const handleRefresh = async () => {
+    if (!onRefresh) return;
+    setPulling(true);
+    try {
+      await onRefresh();
+    } finally {
+      setPulling(false);
+    }
+  };
+
+  // Initial / full load → skeleton. Pull-to-refresh keeps content + native spinner.
+  const showSkeleton = !!loading && !pulling;
 
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
       showsVerticalScrollIndicator={false}
       refreshControl={
-        onRefresh ? <RefreshControl refreshing={!!loading} onRefresh={onRefresh} tintColor={colors.primary} /> : undefined
+        onRefresh ? (
+          <RefreshControl
+            refreshing={pulling}
+            onRefresh={handleRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        ) : undefined
       }
     >
       <View style={styles.content}>
@@ -43,7 +77,7 @@ export function ModuleScreen({ title, subtitle, loading, offline, onRefresh, chi
           </View>
         ) : null}
 
-        {offline ? (
+        {offline && !showSkeleton ? (
           <Card style={{ borderColor: colors.warning }}>
             <Text style={{ color: colors.warning, fontSize: 12 }}>
               Offline — data may be out of date.
@@ -51,10 +85,8 @@ export function ModuleScreen({ title, subtitle, loading, offline, onRefresh, chi
           </Card>
         ) : null}
 
-        {loading ? (
-          <View style={styles.loading}>
-            <ActivityIndicator color={colors.primary} />
-          </View>
+        {showSkeleton ? (
+          <ScreenSkeleton variant={skeleton} rows={skeletonRows} />
         ) : (
           children
         )}
@@ -68,5 +100,4 @@ const styles = StyleSheet.create({
   content: { padding: 16, paddingBottom: 24, gap: 16 },
   title: { fontSize: 20, fontWeight: '600' },
   subtitle: { fontSize: 12 },
-  loading: { paddingVertical: 40, alignItems: 'center' },
 });

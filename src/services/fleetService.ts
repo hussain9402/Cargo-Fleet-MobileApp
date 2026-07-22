@@ -1,6 +1,5 @@
 import { API_ENDPOINTS } from '../config/env';
-import { ApiError } from '../types/auth';
-import { devLog } from '../utils/devLog';
+import { apiFetch } from './apiClient';
 
 export type ApiVehicle = {
   id: string;
@@ -64,22 +63,9 @@ export type DashboardSummary = {
 
 export type Company = { id: string; name: string; status: 'active' | 'suspended' };
 
-async function authedFetch<T>(url: string, accessToken: string, options: RequestInit = {}): Promise<T> {
-  devLog(`${options.method ?? 'GET'} ${url}`);
-  const response = await fetch(url, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-      ...(options.headers as Record<string, string> | undefined),
-    },
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new ApiError((data as { error?: string }).error ?? 'Request failed', response.status);
-  }
-  return data as T;
+async function authedFetch<T>(url: string, _accessToken: string, options: RequestInit = {}): Promise<T> {
+  // Token is resolved via AuthProvider → apiClient (supports refresh + session expiry).
+  return apiFetch<T>(url, options);
 }
 
 export async function fetchDashboard(accessToken: string) {
@@ -163,6 +149,20 @@ export async function updateVehicleStatus(accessToken: string, id: string, statu
   const data = await authedFetch<{ vehicle: ApiVehicle }>(`${API_ENDPOINTS.vehicles}/${id}`, accessToken, {
     method: 'PATCH',
     body: JSON.stringify({ status }),
+  });
+  return data.vehicle;
+}
+
+export type VehicleWriteInput = {
+  name: string;
+  plate: string;
+  model: string;
+};
+
+export async function createVehicle(accessToken: string, input: VehicleWriteInput) {
+  const data = await authedFetch<{ vehicle: ApiVehicle }>(API_ENDPOINTS.vehicles, accessToken, {
+    method: 'POST',
+    body: JSON.stringify(input),
   });
   return data.vehicle;
 }

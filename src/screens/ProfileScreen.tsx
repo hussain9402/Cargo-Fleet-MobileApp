@@ -35,6 +35,7 @@ import { ROLE_LABELS, can } from '../config/permissions';
 import { Avatar, Pill, SectionHeader, SettingGroup, SettingRow, Switch } from '../components/primitives';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { showInfoSnackbar, showSuccessSnackbar } from '../components/Snackbar';
+import { ScreenSkeleton } from '../components/Skeleton';
 
 interface ProfileScreenProps {
   onLogout: () => void | Promise<void>;
@@ -46,7 +47,7 @@ const TERMS_URL = 'https://www.openstreetmap.org/copyright';
 export function ProfileScreen({ onLogout }: ProfileScreenProps) {
   const { colors, theme, setTheme } = useTheme();
   const { user, updateProfile, isSubmitting } = useAuth();
-  const { vehicles, drivers, trips, getVehicle } = useFleetData();
+  const { vehicles, drivers, trips, getVehicle, loading } = useFleetData();
   const {
     liveLocationSharing,
     setLiveLocationSharing,
@@ -238,6 +239,10 @@ export function ProfileScreen({ onLogout }: ProfileScreenProps) {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.content}>
+          {loading ? (
+            <ScreenSkeleton variant="profile" />
+          ) : (
+            <>
           <View style={styles.profileHeader}>
             <Avatar initials={initials} size={64} />
             <Text style={[styles.profileName, { color: colors.foreground }]}>{displayName}</Text>
@@ -420,6 +425,8 @@ export function ProfileScreen({ onLogout }: ProfileScreenProps) {
           <Text style={[styles.versionText, { color: colors['muted-foreground'] }]}>
             Cargo Fleet v{appVersion}
           </Text>
+            </>
+          )}
         </View>
       </ScrollView>
 

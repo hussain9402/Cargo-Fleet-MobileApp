@@ -1,5 +1,7 @@
 import { AUTH_ENDPOINTS } from '../config/env';
 import { ApiError, AuthResponse, AuthSession, AuthUser, UserRole } from '../types/auth';
+import { apiFetch } from './apiClient';
+import { messageFromBody } from '../utils/apiError';
 import { devLog, devWarn } from '../utils/devLog';
 import {
   clearStoredSession,
@@ -15,7 +17,12 @@ import {
 async function parseResponse<T>(response: Response): Promise<T> {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new ApiError(data.error ?? 'Request failed', response.status);
+    let fallback = 'Request failed';
+    if (response.status === 401) fallback = 'Authentication failed. Please try again.';
+    if (response.status === 403) fallback = "You don't have permission to do that.";
+    if (response.status === 409) fallback = 'This account already exists';
+    if (response.status >= 500) fallback = 'Server error. Please try again.';
+    throw new ApiError(messageFromBody(data, fallback), response.status);
   }
   return data as T;
 }
@@ -136,41 +143,29 @@ export async function refreshSession(refreshToken: string): Promise<AuthSession>
   return data;
 }
 
-export async function fetchMe(accessToken: string): Promise<AuthUser> {
-  const data = await authFetch<{ user: AuthUser }>(
-    AUTH_ENDPOINTS.me,
-    { method: 'GET' },
-    accessToken,
-  );
+export async function fetchMe(_accessToken?: string): Promise<AuthUser> {
+  const data = await apiFetch<{ user: AuthUser }>(AUTH_ENDPOINTS.me, { method: 'GET' });
   return data.user;
 }
 
-export async function updateRole(accessToken: string, role: UserRole): Promise<AuthUser> {
-  const data = await authFetch<{ user: AuthUser }>(
-    AUTH_ENDPOINTS.me,
-    {
-      method: 'PATCH',
-      body: JSON.stringify({ role }),
-    },
-    accessToken,
-  );
+export async function updateRole(_accessToken: string, role: UserRole): Promise<AuthUser> {
+  const data = await apiFetch<{ user: AuthUser }>(AUTH_ENDPOINTS.me, {
+    method: 'PATCH',
+    body: JSON.stringify({ role }),
+  });
 
   await saveStoredUser(data.user);
   return data.user;
 }
 
 export async function updateProfile(
-  accessToken: string,
+  _accessToken: string,
   input: { name?: string; currentPassword?: string; newPassword?: string },
 ): Promise<AuthUser> {
-  const data = await authFetch<{ user: AuthUser }>(
-    AUTH_ENDPOINTS.account,
-    {
-      method: 'PATCH',
-      body: JSON.stringify(input),
-    },
-    accessToken,
-  );
+  const data = await apiFetch<{ user: AuthUser }>(AUTH_ENDPOINTS.account, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
   await saveStoredUser(data.user);
   return data.user;
 }
@@ -208,13 +203,21 @@ export async function restoreSession(): Promise<AuthSession | null> {
     return null;
   }
 
+  // Bootstrap restore uses raw fetch (AuthProvider handlers not wired yet).
   try {
-    const user = await fetchMe(accessToken);
-    await saveStoredUser(user);
-    devLog('Session restored from server');
-    return { user, accessToken, refreshToken };
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 401) {
+    const response = await fetch(AUTH_ENDPOINTS.me, {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+    if (response.ok) {
+      const data = (await response.json()) as { user: AuthUser };
+      await saveStoredUser(data.user);
+      devLog('Session restored from server');
+      return { user: data.user, accessToken, refreshToken };
+    }
+    if (response.status === 401) {
       try {
         const session = await refreshSession(refreshToken);
         devLog('Session refreshed with stored refresh token');
@@ -224,6 +227,12 @@ export async function restoreSession(): Promise<AuthSession | null> {
         await clearSession();
         return null;
       }
+    }
+    throw new ApiError('Unable to restore session', response.status);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      await clearSession();
+      return null;
     }
 
     if (cachedUser) {

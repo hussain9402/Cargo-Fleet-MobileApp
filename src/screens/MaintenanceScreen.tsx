@@ -34,7 +34,7 @@ export function MaintenanceScreen() {
   };
 
   return (
-    <ModuleScreen loading={loading} offline={offline} onRefresh={refresh}>
+    <ModuleScreen loading={loading} offline={offline} onRefresh={refresh} skeleton="list">
       {needsService.map((v) => (
         <Card key={v.id}>
           <View style={styles.row}>

@@ -19,9 +19,9 @@ export function AdminScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = async (silent = false) => {
     if (!accessToken) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const list = await fetchCompanies(accessToken);
@@ -30,17 +30,17 @@ export function AdminScreen() {
       devWarn('Load companies failed', err);
       setError('Unable to load companies');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
+    void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessToken]);
 
   return (
-    <ModuleScreen loading={loading} onRefresh={load}>
+    <ModuleScreen loading={loading} onRefresh={() => load(true)} skeleton="list">
       {error ? (
         <Card style={{ borderColor: colors.destructive }}>
           <Text style={{ color: colors.destructive, fontSize: 12 }}>{error}</Text>

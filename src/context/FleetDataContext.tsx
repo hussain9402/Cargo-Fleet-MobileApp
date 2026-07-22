@@ -10,6 +10,7 @@ import React, {
 import { useAuth } from './AuthContext';
 import {
   createTrip as apiCreateTrip,
+  createVehicle as apiCreateVehicle,
   deleteTrip as apiDeleteTrip,
   fetchDashboard,
   fetchDrivers,
@@ -23,9 +24,17 @@ import {
   type ApiVehicle,
   type DashboardSummary,
   type TripWriteInput,
+  type VehicleWriteInput,
 } from '../services/fleetService';
 import { devWarn } from '../utils/devLog';
+import { getApiErrorMessage, isSessionAuthError } from '../utils/apiError';
 import { showErrorSnackbar, showSuccessSnackbar } from '../components/Snackbar';
+
+function notifyFleetError(err: unknown, fallback: string) {
+  // Session expiry already shows its own snackbar via AuthContext.
+  if (isSessionAuthError(err)) return;
+  showErrorSnackbar(getApiErrorMessage(err, fallback));
+}
 
 interface FleetDataContextType {
   loading: boolean;
@@ -37,6 +46,7 @@ interface FleetDataContextType {
   trips: ApiTrip[];
   refresh: () => Promise<void>;
   createTrip: (input: TripWriteInput) => Promise<ApiTrip>;
+  createVehicle: (input: VehicleWriteInput) => Promise<ApiVehicle>;
   updateTrip: (id: string, input: TripWriteInput) => Promise<ApiTrip>;
   deleteTrip: (id: string) => Promise<void>;
   setTripStatus: (id: string, status: ApiTrip['status'], progress?: number) => Promise<void>;
@@ -60,9 +70,9 @@ export function FleetDataProvider({ children }: { children: ReactNode }) {
   const [drivers, setDrivers] = useState<ApiDriver[]>([]);
   const [trips, setTrips] = useState<ApiTrip[]>([]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (opts?: { silent?: boolean }) => {
     if (!accessToken) return;
-    setLoading(true);
+    if (!opts?.silent) setLoading(true);
     setError(null);
     try {
       const [dash, veh, drv, trp] = await Promise.all([
@@ -78,17 +88,19 @@ export function FleetDataProvider({ children }: { children: ReactNode }) {
       setOffline(false);
     } catch (err) {
       devWarn('Fleet data load failed', err);
-      setError('Unable to load fleet data');
+      setError(getApiErrorMessage(err, 'Unable to load fleet data'));
       setOffline(true);
-      showErrorSnackbar('Unable to load fleet data');
+      notifyFleetError(err, 'Unable to load fleet data');
     } finally {
-      setLoading(false);
+      if (!opts?.silent) setLoading(false);
     }
   }, [accessToken]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
+
+  const refresh = useCallback(() => load({ silent: true }), [load]);
 
   const refreshQuiet = useCallback(async () => {
     if (!accessToken) return;
@@ -125,7 +137,24 @@ export function FleetDataProvider({ children }: { children: ReactNode }) {
         return trip;
       } catch (err) {
         devWarn('Trip create failed', err);
-        showErrorSnackbar('Unable to create trip');
+        notifyFleetError(err, 'Unable to create trip');
+        throw err;
+      }
+    },
+    [accessToken],
+  );
+
+  const createVehicle = useCallback(
+    async (input: VehicleWriteInput) => {
+      if (!accessToken) throw new Error('Not signed in');
+      try {
+        const vehicle = await apiCreateVehicle(accessToken, input);
+        setVehicles((prev) => [vehicle, ...prev]);
+        showSuccessSnackbar(`${vehicle.name} added`);
+        return vehicle;
+      } catch (err) {
+        devWarn('Vehicle create failed', err);
+        notifyFleetError(err, 'Unable to add vehicle');
         throw err;
       }
     },
@@ -142,7 +171,7 @@ export function FleetDataProvider({ children }: { children: ReactNode }) {
         return trip;
       } catch (err) {
         devWarn('Trip edit failed', err);
-        showErrorSnackbar('Unable to update trip');
+        notifyFleetError(err, 'Unable to update trip');
         throw err;
       }
     },
@@ -158,7 +187,7 @@ export function FleetDataProvider({ children }: { children: ReactNode }) {
         showSuccessSnackbar('Trip deleted');
       } catch (err) {
         devWarn('Trip delete failed', err);
-        showErrorSnackbar('Unable to delete trip');
+        notifyFleetError(err, 'Unable to delete trip');
         throw err;
       }
     },
@@ -173,7 +202,7 @@ export function FleetDataProvider({ children }: { children: ReactNode }) {
         setTrips((prev) => prev.map((t) => (t.id === id ? updated : t)));
       } catch (err) {
         devWarn('Trip update failed', err);
-        showErrorSnackbar('Unable to update trip');
+        notifyFleetError(err, 'Unable to update trip');
         throw err;
       }
     },
@@ -188,7 +217,7 @@ export function FleetDataProvider({ children }: { children: ReactNode }) {
         setVehicles((prev) => prev.map((v) => (v.id === id ? updated : v)));
       } catch (err) {
         devWarn('Vehicle update failed', err);
-        showErrorSnackbar('Unable to update vehicle');
+        notifyFleetError(err, 'Unable to update vehicle');
         throw err;
       }
     },
@@ -213,8 +242,9 @@ export function FleetDataProvider({ children }: { children: ReactNode }) {
       vehicles,
       drivers,
       trips,
-      refresh: load,
+      refresh,
       createTrip,
+      createVehicle,
       updateTrip,
       deleteTrip,
       setTripStatus,
@@ -232,8 +262,9 @@ export function FleetDataProvider({ children }: { children: ReactNode }) {
       vehicles,
       drivers,
       trips,
-      load,
+      refresh,
       createTrip,
+      createVehicle,
       updateTrip,
       deleteTrip,
       setTripStatus,

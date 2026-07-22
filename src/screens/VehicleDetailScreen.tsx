@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Fuel, Gauge, MapPin, MoreHorizontal, Phone, 
 import { useTheme } from '../theme/ThemeContext';
 import { useFleetData } from '../context/FleetDataContext';
 import { Avatar, Card, HealthRing, StatusBadge } from '../components/primitives';
+import { ScreenSkeleton } from '../components/Skeleton';
 import type { Nav } from '../types/navigation';
 
 interface VehicleDetailScreenProps {
@@ -14,7 +15,7 @@ interface VehicleDetailScreenProps {
 
 export function VehicleDetailScreen({ id, nav, onBack }: VehicleDetailScreenProps) {
   const { colors } = useTheme();
-  const { getVehicle, getDriver } = useFleetData();
+  const { getVehicle, getDriver, loading } = useFleetData();
   const vehicle = getVehicle(id);
   if (!vehicle) {
     return (
@@ -26,9 +27,15 @@ export function VehicleDetailScreen({ id, nav, onBack }: VehicleDetailScreenProp
           <Text style={[styles.headerTitle, { color: colors.foreground }]}>Vehicle</Text>
           <View style={styles.headerButton} />
         </View>
-        <Text style={{ color: colors['muted-foreground'], padding: 16, fontSize: 13 }}>
-          This vehicle is not in your account scope.
-        </Text>
+        {loading ? (
+          <View style={{ padding: 16 }}>
+            <ScreenSkeleton variant="detail" />
+          </View>
+        ) : (
+          <Text style={{ color: colors['muted-foreground'], padding: 16, fontSize: 13 }}>
+            This vehicle is not in your account scope.
+          </Text>
+        )}
       </View>
     );
   }

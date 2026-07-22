@@ -1,9 +1,10 @@
 import React, { useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { AlertTriangle, Fuel, Route, ShieldAlert, Wrench } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { useFleetData } from '../context/FleetDataContext';
 import { useAuth } from '../context/AuthContext';
+import { ModuleScreen } from '../components/ModuleScreen';
 import { Card, Pill } from '../components/primitives';
 import type { Nav } from '../types/navigation';
 
@@ -108,93 +109,89 @@ function buildInsights(
 export function AiInsightsScreen({ nav }: AiInsightsScreenProps) {
   const { colors } = useTheme();
   const { user } = useAuth();
-  const { vehicles, trips, getVehicle } = useFleetData();
+  const { vehicles, trips, getVehicle, loading, offline, refresh } = useFleetData();
   const insights = useMemo(() => buildInsights(vehicles, trips), [vehicles, trips]);
   const critical = insights.filter((a) => a.severity === 'critical').length;
   const warnings = insights.filter((a) => a.severity === 'warning').length;
 
   return (
-    <ScrollView style={[styles.container, { backgroundColor: colors.background }]} showsVerticalScrollIndicator={false}>
-      <View style={styles.content}>
-        <Text style={[styles.subtitle, { color: colors['muted-foreground'] }]}>
-          Analyzed {vehicles.length} vehicle(s) and {trips.length} trip(s) for{' '}
-          {user?.company?.name ?? 'your account'} — only data you can access.
-        </Text>
+    <ModuleScreen loading={loading} offline={offline} onRefresh={refresh} skeleton="cards" skeletonRows={4}>
+      <Text style={[styles.subtitle, { color: colors['muted-foreground'] }]}>
+        Analyzed {vehicles.length} vehicle(s) and {trips.length} trip(s) for{' '}
+        {user?.company?.name ?? 'your account'} — only data you can access.
+      </Text>
 
-        <View style={styles.summaryGrid}>
-          <View style={[styles.summaryCard, { backgroundColor: `${colors.destructive}15`, borderColor: colors.destructive }]}>
-            <View style={styles.summaryHeader}>
-              <AlertTriangle size={16} color={colors.destructive} />
-              <Text style={[styles.summaryLabel, { color: colors.destructive }]}>Needs action</Text>
-            </View>
-            <Text style={[styles.summaryValue, { color: colors.foreground }]}>{critical}</Text>
+      <View style={styles.summaryGrid}>
+        <View style={[styles.summaryCard, { backgroundColor: `${colors.destructive}15`, borderColor: colors.destructive }]}>
+          <View style={styles.summaryHeader}>
+            <AlertTriangle size={16} color={colors.destructive} />
+            <Text style={[styles.summaryLabel, { color: colors.destructive }]}>Needs action</Text>
           </View>
-          <View style={[styles.summaryCard, { backgroundColor: `${colors.warning}15`, borderColor: colors.warning }]}>
-            <View style={styles.summaryHeader}>
-              <Route size={16} color={colors.warning} />
-              <Text style={[styles.summaryLabel, { color: colors.warning }]}>Recommendations</Text>
-            </View>
-            <Text style={[styles.summaryValue, { color: colors.foreground }]}>{warnings}</Text>
-          </View>
+          <Text style={[styles.summaryValue, { color: colors.foreground }]}>{critical}</Text>
         </View>
-
-        <View style={styles.alertsList}>
-          {insights.map((a) => {
-            const Icon = categoryIcon[a.category];
-            const vehicle = a.vehicleId ? getVehicle(a.vehicleId) : undefined;
-            const tone = severityTone(a.severity);
-
-            return (
-              <Card key={a.id} style={styles.alertCard}>
-                <View style={styles.alertContent}>
-                  <View style={[styles.alertIcon, { backgroundColor: `${colors.primary}18` }]}>
-                    <Icon
-                      size={16}
-                      color={
-                        tone === 'danger'
-                          ? colors.destructive
-                          : tone === 'warning'
-                            ? colors.warning
-                            : colors.primary
-                      }
-                    />
-                  </View>
-                  <View style={styles.alertText}>
-                    <View style={styles.alertHeader}>
-                      <Pill tone={tone}>
-                        {a.severity === 'critical' ? 'Critical' : a.severity === 'warning' ? 'Warning' : 'Insight'}
-                      </Pill>
-                      <Text style={[styles.alertTime, { color: colors['muted-foreground'] }]}>{a.time}</Text>
-                    </View>
-                    <Text style={[styles.alertTitle, { color: colors.foreground }]}>{a.title}</Text>
-                    <Text style={[styles.alertDescription, { color: colors['muted-foreground'] }]}>{a.detail}</Text>
-
-                    {a.severity !== 'info' && vehicle ? (
-                      <View style={styles.alertActions}>
-                        <TouchableOpacity
-                          onPress={() => nav.openVehicle(vehicle.id)}
-                          style={[styles.actionButton, { backgroundColor: colors.primary }]}
-                        >
-                          <Text style={[styles.actionButtonText, { color: colors['primary-foreground'] }]}>
-                            View vehicle
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-                    ) : null}
-                  </View>
-                </View>
-              </Card>
-            );
-          })}
+        <View style={[styles.summaryCard, { backgroundColor: `${colors.warning}15`, borderColor: colors.warning }]}>
+          <View style={styles.summaryHeader}>
+            <Route size={16} color={colors.warning} />
+            <Text style={[styles.summaryLabel, { color: colors.warning }]}>Recommendations</Text>
+          </View>
+          <Text style={[styles.summaryValue, { color: colors.foreground }]}>{warnings}</Text>
         </View>
       </View>
-    </ScrollView>
+
+      <View style={styles.alertsList}>
+        {insights.map((a) => {
+          const Icon = categoryIcon[a.category];
+          const vehicle = a.vehicleId ? getVehicle(a.vehicleId) : undefined;
+          const tone = severityTone(a.severity);
+
+          return (
+            <Card key={a.id} style={styles.alertCard}>
+              <View style={styles.alertContent}>
+                <View style={[styles.alertIcon, { backgroundColor: `${colors.primary}18` }]}>
+                  <Icon
+                    size={16}
+                    color={
+                      tone === 'danger'
+                        ? colors.destructive
+                        : tone === 'warning'
+                          ? colors.warning
+                          : colors.primary
+                    }
+                  />
+                </View>
+                <View style={styles.alertText}>
+                  <View style={styles.alertHeader}>
+                    <Pill tone={tone}>
+                      {a.severity === 'critical' ? 'Critical' : a.severity === 'warning' ? 'Warning' : 'Insight'}
+                    </Pill>
+                    <Text style={[styles.alertTime, { color: colors['muted-foreground'] }]}>{a.time}</Text>
+                  </View>
+                  <Text style={[styles.alertTitle, { color: colors.foreground }]}>{a.title}</Text>
+                  <Text style={[styles.alertDescription, { color: colors['muted-foreground'] }]}>{a.detail}</Text>
+
+                  {a.severity !== 'info' && vehicle ? (
+                    <View style={styles.alertActions}>
+                      <TouchableOpacity
+                        onPress={() => nav.openVehicle(vehicle.id)}
+                        style={[styles.actionButton, { backgroundColor: colors.primary }]}
+                      >
+                        <Text style={[styles.actionButtonText, { color: colors['primary-foreground'] }]}>
+                          View vehicle
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+            </Card>
+          );
+        })}
+      </View>
+    </ModuleScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: 16, paddingBottom: 24, gap: 20 },
   subtitle: { fontSize: 12, lineHeight: 18 },
   summaryGrid: { flexDirection: 'row', gap: 12 },
   summaryCard: { flex: 1, borderRadius: 16, borderWidth: 1, padding: 14 },

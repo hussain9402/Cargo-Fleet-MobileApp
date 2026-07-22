@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -11,10 +11,11 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { Plus, Pencil, Trash2, X, MoreVertical, Play, CheckCircle2, PauseCircle, RotateCcw, Route } from 'lucide-react-native';
+import { Pencil, Trash2, X, MoreVertical, Play, CheckCircle2, PauseCircle, RotateCcw, Route } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useFleetData } from '../context/FleetDataContext';
+import { useAddAction, useScreenAddAction } from '../context/AddActionContext';
 import { ModuleScreen } from '../components/ModuleScreen';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ActionSheet, type ActionSheetItem } from '../components/ActionSheet';
@@ -22,6 +23,7 @@ import { Card, Pill, ProgressBar } from '../components/primitives';
 import { can } from '../config/permissions';
 import type { ApiTrip } from '../services/fleetService';
 import type { Nav } from '../types/navigation';
+import { getApiErrorMessage } from '../utils/apiError';
 
 const statusTone = {
   'in-transit': 'info',
@@ -109,6 +111,14 @@ export function TripsScreen({ nav }: TripsScreenProps) {
     setEditorOpen(true);
   };
 
+  useScreenAddAction(canManage, openCreate, 'Add trip');
+
+  const { consumeCreateIntent } = useAddAction();
+  useEffect(() => {
+    if (!canManage) return;
+    if (consumeCreateIntent('trip')) openCreate();
+  }, [canManage, consumeCreateIntent]);
+
   const openEdit = (trip: ApiTrip) => {
     setEditingTrip(trip);
     setForm({
@@ -167,8 +177,13 @@ export function TripsScreen({ nav }: TripsScreenProps) {
       setEditorOpen(false);
       setEditingTrip(null);
       setForm(emptyForm);
-    } catch {
-      setFormError(editingTrip ? 'Could not update trip. Try again.' : 'Could not create trip. Try again.');
+    } catch (err) {
+      setFormError(
+        getApiErrorMessage(
+          err,
+          editingTrip ? 'Could not update trip. Try again.' : 'Could not create trip. Try again.',
+        ),
+      );
     } finally {
       setSaving(false);
     }
@@ -306,7 +321,7 @@ export function TripsScreen({ nav }: TripsScreenProps) {
 
   return (
     <View style={styles.root}>
-      <ModuleScreen loading={loading} offline={offline} onRefresh={refresh}>
+      <ModuleScreen loading={loading} offline={offline} onRefresh={refresh} skeleton="trips">
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -342,7 +357,7 @@ export function TripsScreen({ nav }: TripsScreenProps) {
           })}
         </ScrollView>
 
-        <View style={[styles.list, canManage && styles.listPad]}>
+        <View style={styles.list}>
           {filteredTrips.map((t) => {
             const vehicle = vehicles.find((v) => v.id === t.vehicleId);
             const driver = drivers.find((d) => d.id === t.driverId);
@@ -411,17 +426,6 @@ export function TripsScreen({ nav }: TripsScreenProps) {
           )}
         </View>
       </ModuleScreen>
-
-      {canManage ? (
-        <TouchableOpacity
-          accessibilityLabel="Add trip"
-          onPress={openCreate}
-          style={[styles.fab, { backgroundColor: colors.primary }]}
-          activeOpacity={0.85}
-        >
-          <Plus size={24} color={colors['primary-foreground']} strokeWidth={2.5} />
-        </TouchableOpacity>
-      ) : null}
 
       <ActionSheet
         visible={!!menuTrip}
@@ -621,7 +625,6 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   list: { gap: 16 },
-  listPad: { paddingBottom: 72 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   cardPress: { flex: 1, minWidth: 0, marginRight: 8 },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -637,21 +640,6 @@ const styles = StyleSheet.create({
   route: { fontSize: 14, fontWeight: '600', marginTop: 8 },
   meta: { fontSize: 11, marginTop: 4 },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
-  fab: {
-    position: 'absolute',
-    right: 20,
-    bottom: 20,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-  },
   modalRoot: { flex: 1, justifyContent: 'flex-end' },
   modalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: {

@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   ReactNode,
 } from 'react';
@@ -11,8 +12,10 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { ApiError, AuthSession, AuthUser, UserRole } from '../types/auth';
 import type { Permission } from '../config/permissions';
 import * as authService from '../services/authService';
+import { configureAuthHandlers, resetSessionExpiryFlag } from '../services/apiClient';
 import { saveStoredUser } from '../services/sessionStorage';
 import { showErrorSnackbar, showSuccessSnackbar } from '../components/Snackbar';
+import { getApiErrorMessage } from '../utils/apiError';
 
 type AuthPhase = 'loading' | 'onboarding' | 'auth' | 'role-select' | 'app';
 
@@ -73,15 +76,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
 
+  const accessTokenRef = useRef<string | null>(null);
+  const refreshTokenRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    accessTokenRef.current = accessToken;
+  }, [accessToken]);
+
+  useEffect(() => {
+    refreshTokenRef.current = refreshToken;
+  }, [refreshToken]);
+
   const pushError = useCallback((message: string) => {
     setAuthError(message);
     showErrorSnackbar(message);
+  }, []);
+
+  const reportApiFailure = useCallback((error: unknown, fallback: string) => {
+    const text = getApiErrorMessage(error, fallback);
+    setAuthError(text);
+    showErrorSnackbar(text);
+    return text;
   }, []);
 
   const pushMessage = useCallback((message: string) => {
     setAuthMessage(message);
     showSuccessSnackbar(message);
   }, []);
+
+  const handleSessionExpired = useCallback(() => {
+    accessTokenRef.current = null;
+    refreshTokenRef.current = null;
+    setUser(null);
+    setAccessToken(null);
+    setRefreshToken(null);
+    setPhase('auth');
+    showErrorSnackbar('Session expired. Please sign in again.');
+  }, []);
+
+  useEffect(() => {
+    configureAuthHandlers({
+      getAccessToken: () => accessTokenRef.current,
+      getRefreshToken: () => refreshTokenRef.current,
+      applyTokens: (nextAccess, nextRefresh) => {
+        accessTokenRef.current = nextAccess;
+        refreshTokenRef.current = nextRefresh;
+        setAccessToken(nextAccess);
+        setRefreshToken(nextRefresh);
+      },
+      onSessionExpired: handleSessionExpired,
+    });
+    return () => configureAuthHandlers(null);
+  }, [handleSessionExpired]);
 
   useEffect(() => {
     let mounted = true;
@@ -95,6 +141,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!mounted) return;
 
         if (session) {
+          accessTokenRef.current = session.accessToken;
+          refreshTokenRef.current = session.refreshToken;
           setUser(normalizeUser(session.user));
           setAccessToken(session.accessToken);
           setRefreshToken(session.refreshToken);
@@ -110,6 +158,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const cachedUser = await authService.loadStoredUser();
 
         if (tokens.accessToken && tokens.refreshToken && cachedUser) {
+          accessTokenRef.current = tokens.accessToken;
+          refreshTokenRef.current = tokens.refreshToken;
           setUser(normalizeUser(cachedUser));
           setAccessToken(tokens.accessToken);
           setRefreshToken(tokens.refreshToken);
@@ -129,6 +179,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const applySession = useCallback(async (session: AuthSession) => {
     await authService.setOnboardingComplete();
+    resetSessionExpiryFlag();
+    accessTokenRef.current = session.accessToken;
+    refreshTokenRef.current = session.refreshToken;
     setUser(normalizeUser(session.user));
     setAccessToken(session.accessToken);
     setRefreshToken(session.refreshToken);
@@ -136,16 +189,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshUser = useCallback(async () => {
-    if (!accessToken) return;
+    if (!accessTokenRef.current) return;
     try {
-      const updated = await authService.fetchMe(accessToken);
+      const updated = await authService.fetchMe();
       const normalized = normalizeUser(updated);
       await saveStoredUser(normalized);
       setUser(normalized);
-    } catch {
-      // Keep cached user; failed API auth will force logout elsewhere.
+    } catch (error) {
+      // apiClient already forces logout on hard session expiry
+      if (!(error instanceof ApiError && error.status === 401)) {
+        // keep cached user when offline
+      }
     }
-  }, [accessToken]);
+  }, []);
 
   const updateProfile = useCallback(
     async (input: { name?: string; currentPassword?: string; newPassword?: string }) => {
@@ -157,13 +213,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(normalized);
         showSuccessSnackbar('Profile updated');
       } catch (error) {
-        pushError(error instanceof ApiError ? error.message : 'Unable to update profile');
+        reportApiFailure(error, 'Unable to update profile');
         throw error;
       } finally {
         setIsSubmitting(false);
       }
     },
-    [accessToken, pushError],
+    [accessToken, reportApiFailure],
   );
 
   useEffect(() => {
@@ -191,13 +247,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const session = await authService.login({ email, password });
         await applySession(session);
       } catch (error) {
-        pushError(error instanceof ApiError ? error.message : 'Unable to sign in');
+        reportApiFailure(error, 'Unable to sign in');
         throw error;
       } finally {
         setIsSubmitting(false);
       }
     },
-    [applySession, pushError],
+    [applySession, reportApiFailure],
   );
 
   const register = useCallback(
@@ -209,13 +265,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const session = await authService.register({ fullName, email, password });
         await applySession(session);
       } catch (error) {
-        pushError(error instanceof ApiError ? error.message : 'Unable to create account');
+        reportApiFailure(error, 'Unable to create account');
         throw error;
       } finally {
         setIsSubmitting(false);
       }
     },
-    [applySession, pushError],
+    [applySession, reportApiFailure],
   );
 
   const startSignup = useCallback(
@@ -233,14 +289,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         pushMessage(result.message);
         return result.message;
       } catch (error) {
-        const message = error instanceof ApiError ? error.message : 'Unable to start signup';
-        pushError(message);
+        reportApiFailure(error, 'Unable to start signup');
         throw error;
       } finally {
         setIsSubmitting(false);
       }
     },
-    [pushError, pushMessage],
+    [reportApiFailure, pushMessage],
   );
 
   const verifySignup = useCallback(
@@ -252,13 +307,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const session = await authService.verifyCompanySignup({ email, code });
         await applySession(session);
       } catch (error) {
-        pushError(error instanceof ApiError ? error.message : 'Unable to verify signup');
+        reportApiFailure(error, 'Unable to verify signup');
         throw error;
       } finally {
         setIsSubmitting(false);
       }
     },
-    [applySession, pushError],
+    [applySession, reportApiFailure],
   );
 
   const resendSignupOtp = useCallback(
@@ -271,14 +326,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         pushMessage(result.message);
         return result.message;
       } catch (error) {
-        const message = error instanceof ApiError ? error.message : 'Unable to resend code';
-        pushError(message);
+        reportApiFailure(error, 'Unable to resend code');
         throw error;
       } finally {
         setIsSubmitting(false);
       }
     },
-    [pushError, pushMessage],
+    [reportApiFailure, pushMessage],
   );
 
   const forgotPassword = useCallback(
@@ -291,14 +345,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         pushMessage(result.message);
         return result.message;
       } catch (error) {
-        const message = error instanceof ApiError ? error.message : 'Unable to send reset email';
-        pushError(message);
+        reportApiFailure(error, 'Unable to send reset email');
         throw error;
       } finally {
         setIsSubmitting(false);
       }
     },
-    [pushError, pushMessage],
+    [reportApiFailure, pushMessage],
   );
 
   const resetPassword = useCallback(
@@ -311,14 +364,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         pushMessage(result.message);
         return result.message;
       } catch (error) {
-        const message = error instanceof ApiError ? error.message : 'Unable to reset password';
-        pushError(message);
+        reportApiFailure(error, 'Unable to reset password');
         throw error;
       } finally {
         setIsSubmitting(false);
       }
     },
-    [pushError, pushMessage],
+    [reportApiFailure, pushMessage],
   );
 
   const googleLogin = useCallback(
@@ -330,13 +382,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const session = await authService.googleLogin(idToken);
         await applySession(session);
       } catch (error) {
-        pushError(error instanceof ApiError ? error.message : 'Unable to sign in with Google');
+        reportApiFailure(error, 'Unable to sign in with Google');
         throw error;
       } finally {
         setIsSubmitting(false);
       }
     },
-    [applySession, pushError],
+    [applySession, reportApiFailure],
   );
 
   const setRole = useCallback(
@@ -352,27 +404,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(normalizeUser(updatedUser));
         setPhase('app');
       } catch (error) {
-        pushError(error instanceof ApiError ? error.message : 'Unable to save role');
+        reportApiFailure(error, 'Unable to save role');
         throw error;
       } finally {
         setIsSubmitting(false);
       }
     },
-    [accessToken, pushError],
+    [accessToken, reportApiFailure],
   );
 
   const logout = useCallback(async () => {
     setIsSubmitting(true);
+    const token = refreshTokenRef.current;
     try {
-      await authService.logout(refreshToken);
+      await authService.logout(token);
     } finally {
+      accessTokenRef.current = null;
+      refreshTokenRef.current = null;
       setUser(null);
       setAccessToken(null);
       setRefreshToken(null);
       setPhase('auth');
       setIsSubmitting(false);
     }
-  }, [refreshToken]);
+  }, []);
 
   const clearError = useCallback(() => setAuthError(null), []);
   const clearMessage = useCallback(() => setAuthMessage(null), []);

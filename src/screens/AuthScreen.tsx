@@ -18,6 +18,7 @@ import { AuthField } from '../components/auth/AuthField';
 import { OtpInput } from '../components/auth/OtpInput';
 import { useSnackbar } from '../components/Snackbar';
 import { ApiError } from '../types/auth';
+import { getApiErrorMessage } from '../utils/apiError';
 
 type AuthMode = 'signin' | 'signup' | 'signup-verify' | 'forgot' | 'reset';
 
@@ -101,8 +102,9 @@ export function AuthScreen() {
         setMode('signin');
       }
     } catch (error) {
+      // AuthContext already shows ApiError via snackbar; cover network / unexpected cases.
       if (!(error instanceof ApiError)) {
-        snackbar.error('Something went wrong. Please try again.');
+        snackbar.error(getApiErrorMessage(error, 'Something went wrong. Please try again.'));
       }
     }
   };

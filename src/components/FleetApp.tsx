@@ -5,6 +5,7 @@ import { ThemeProvider, useTheme } from '../theme/ThemeContext';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { FleetDataProvider } from '../context/FleetDataContext';
 import { PreferencesProvider } from '../context/PreferencesContext';
+import { AddActionProvider, useAddAction } from '../context/AddActionContext';
 import { AppStatusBar } from './AppStatusBar';
 import { Screen } from './Screen';
 import { BottomNav } from './BottomNav';
@@ -73,6 +74,7 @@ function renderTab(tab: Tab, nav: Nav, onLogout: () => void | Promise<void>) {
 function FleetAppContent() {
   const { colors } = useTheme();
   const { phase, user, logout } = useAuth();
+  const { available: addAvailable, label: addLabel, trigger: triggerAdd } = useAddAction();
   const [activeTab, setActiveTab] = useState<Tab>('home');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [detailView, setDetailView] = useState<
@@ -141,7 +143,14 @@ function FleetAppContent() {
           onNotifications={() => showInfoSnackbar('Notifications coming soon')}
         />
         <View style={styles.screenContainer}>{renderTab(currentTab, nav, logout)}</View>
-        <BottomNav items={bottom} active={currentTab} onChange={goTab} />
+        <BottomNav
+          items={bottom}
+          active={currentTab}
+          onChange={goTab}
+          addVisible={addAvailable}
+          addLabel={addLabel}
+          onAdd={triggerAdd}
+        />
         <AppDrawer
           open={drawerOpen}
           onClose={() => setDrawerOpen(false)}
@@ -171,7 +180,9 @@ export function FleetApp() {
       <ThemeProvider>
         <AuthProvider>
           <FleetDataProvider>
-            <FleetAppContent />
+            <AddActionProvider>
+              <FleetAppContent />
+            </AddActionProvider>
           </FleetDataProvider>
         </AuthProvider>
       </ThemeProvider>
@@ -185,5 +196,6 @@ const styles = StyleSheet.create({
   },
   screenContainer: {
     flex: 1,
+    overflow: 'visible',
   },
 });

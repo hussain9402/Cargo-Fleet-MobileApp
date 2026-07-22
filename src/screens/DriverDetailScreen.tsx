@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Clock, MessageSquare, Phone, ShieldCheck, Tr
 import { useTheme } from '../theme/ThemeContext';
 import { useFleetData } from '../context/FleetDataContext';
 import { Avatar, Card, HealthRing, Pill, ProgressBar } from '../components/primitives';
+import { ScreenSkeleton } from '../components/Skeleton';
 import type { Nav } from '../types/navigation';
 
 interface DriverDetailScreenProps {
@@ -14,7 +15,7 @@ interface DriverDetailScreenProps {
 
 export function DriverDetailScreen({ id, nav, onBack }: DriverDetailScreenProps) {
   const { colors } = useTheme();
-  const { getDriver, getVehicle } = useFleetData();
+  const { getDriver, getVehicle, loading } = useFleetData();
   const driver = getDriver(id);
   if (!driver) {
     return (
@@ -26,9 +27,15 @@ export function DriverDetailScreen({ id, nav, onBack }: DriverDetailScreenProps)
           <Text style={[styles.headerTitle, { color: colors.foreground }]}>Driver</Text>
           <View style={styles.headerSpacer} />
         </View>
-        <Text style={{ color: colors['muted-foreground'], padding: 16, fontSize: 13 }}>
-          This driver is not in your account scope.
-        </Text>
+        {loading ? (
+          <View style={{ padding: 16 }}>
+            <ScreenSkeleton variant="detail" />
+          </View>
+        ) : (
+          <Text style={{ color: colors['muted-foreground'], padding: 16, fontSize: 13 }}>
+            This driver is not in your account scope.
+          </Text>
+        )}
       </View>
     );
   }

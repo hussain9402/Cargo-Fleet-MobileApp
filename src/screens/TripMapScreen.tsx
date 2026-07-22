@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -11,6 +10,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useFleetData } from '../context/FleetDataContext';
 import { OsmMap, type MapMarker, type MapRoute } from '../components/OsmMap';
 import { Pill, ProgressBar } from '../components/primitives';
+import { ScreenSkeleton, SkeletonBone } from '../components/Skeleton';
 import {
   fetchDrivingRoute,
   geocodePlace,
@@ -37,7 +37,7 @@ interface TripMapScreenProps {
 
 export function TripMapScreen({ id, nav, onBack }: TripMapScreenProps) {
   const { colors, theme } = useTheme();
-  const { trips, getVehicle, getDriver, refreshQuiet } = useFleetData();
+  const { trips, getVehicle, getDriver, refreshQuiet, loading } = useFleetData();
   const trip = trips.find((t) => t.id === id);
 
   const [origin, setOrigin] = useState<LatLng | null>(null);
@@ -235,9 +235,15 @@ export function TripMapScreen({ id, nav, onBack }: TripMapScreenProps) {
           <Text style={[styles.headerTitle, { color: colors.foreground }]}>Trip</Text>
           <View style={styles.headerButton} />
         </View>
-        <Text style={{ color: colors['muted-foreground'], padding: 16, fontSize: 13 }}>
-          This trip is not in your account scope.
-        </Text>
+        {loading ? (
+          <View style={{ padding: 16, flex: 1 }}>
+            <ScreenSkeleton variant="map" />
+          </View>
+        ) : (
+          <Text style={{ color: colors['muted-foreground'], padding: 16, fontSize: 13 }}>
+            This trip is not in your account scope.
+          </Text>
+        )}
       </View>
     );
   }
@@ -270,11 +276,8 @@ export function TripMapScreen({ id, nav, onBack }: TripMapScreenProps) {
         />
 
         {resolving && (
-          <View style={[styles.loadingBadge, { backgroundColor: `${colors.card}F0`, borderColor: colors.border }]}>
-            <ActivityIndicator size="small" color={colors.primary} />
-            <Text style={[styles.loadingText, { color: colors.foreground }]}>
-              Loading route…
-            </Text>
+          <View style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.background, zIndex: 5 }]}>
+            <ScreenSkeleton variant="map" />
           </View>
         )}
 
@@ -293,7 +296,7 @@ export function TripMapScreen({ id, nav, onBack }: TripMapScreenProps) {
             accessibilityLabel="Go to my location"
           >
             {locating ? (
-              <ActivityIndicator size="small" color={colors.primary} />
+              <SkeletonBone width={16} height={16} radius={8} />
             ) : (
               <Locate size={16} color={colors.primary} />
             )}

@@ -65,7 +65,7 @@ export function SnackbarHost() {
   const insets = useSafeAreaInsets();
   const [current, setCurrent] = useState<SnackbarPayload | null>(null);
   const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(24)).current;
+  const translateY = useRef(new Animated.Value(-24)).current;
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queue = useRef<SnackbarPayload[]>([]);
   const busy = useRef(false);
@@ -73,7 +73,7 @@ export function SnackbarHost() {
   const hide = useCallback(() => {
     Animated.parallel([
       Animated.timing(opacity, { toValue: 0, duration: 180, useNativeDriver: true }),
-      Animated.timing(translateY, { toValue: 24, duration: 180, useNativeDriver: true }),
+      Animated.timing(translateY, { toValue: -24, duration: 180, useNativeDriver: true }),
     ]).start(() => {
       setCurrent(null);
       busy.current = false;
@@ -87,7 +87,7 @@ export function SnackbarHost() {
       busy.current = true;
       setCurrent(payload);
       opacity.setValue(0);
-      translateY.setValue(24);
+      translateY.setValue(-24);
       Animated.parallel([
         Animated.timing(opacity, { toValue: 1, duration: 200, useNativeDriver: true }),
         Animated.timing(translateY, { toValue: 0, duration: 200, useNativeDriver: true }),
@@ -140,7 +140,7 @@ export function SnackbarHost() {
           : colors.background;
 
   return (
-    <View pointerEvents="box-none" style={[styles.portal, { bottom: Math.max(insets.bottom, 8) + 16 }]}>
+    <View pointerEvents="box-none" style={[styles.portal, { top: Math.max(insets.top, 8) + 8 }]}>
       <Animated.View
         style={[
           styles.bar,

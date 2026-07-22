@@ -54,7 +54,7 @@ export function ReportsScreen() {
   const visible = sections.filter((s) => s.visible);
 
   return (
-    <ModuleScreen loading={loading} offline={offline} onRefresh={refresh}>
+    <ModuleScreen loading={loading} offline={offline} onRefresh={refresh} skeleton="cards">
       {visible.map((section) => (
         <View key={section.title}>
           <SectionHeader title={section.title} />

@@ -21,7 +21,7 @@ export function ShipmentsScreen() {
   const { trips, loading, offline, refresh } = useFleetData();
 
   return (
-    <ModuleScreen loading={loading} offline={offline} onRefresh={refresh}>
+    <ModuleScreen loading={loading} offline={offline} onRefresh={refresh} skeleton="trips">
       {trips.map((t) => (
         <Card key={t.id}>
           <View style={styles.headerRow}>

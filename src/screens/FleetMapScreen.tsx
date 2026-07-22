@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   StyleSheet,
   Text,
   TextInput,
@@ -12,6 +11,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useFleetData } from '../context/FleetDataContext';
 import { OsmMap, type MapMarker, type MapRoute } from '../components/OsmMap';
 import { StatusBadge } from '../components/primitives';
+import { ScreenSkeleton, SkeletonBone } from '../components/Skeleton';
 import {
   DEFAULT_REGION,
   fetchDrivingRoute,
@@ -312,6 +312,12 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.muted }]}>
+      {loading && vehicles.length === 0 ? (
+        <View style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.background, paddingTop: 8 }]}>
+          <ScreenSkeleton variant="map" />
+        </View>
+      ) : (
+        <>
       <OsmMap
         key={basemapKey}
         markers={markers}
@@ -327,11 +333,11 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
         style={StyleSheet.absoluteFillObject}
       />
 
-      {(loading || resolving || routing) && (
+      {(resolving || routing) && (
         <View style={[styles.loadingBadge, { backgroundColor: `${colors.card}F0`, borderColor: colors.border }]}>
-          <ActivityIndicator size="small" color={colors.primary} />
+          <SkeletonBone width={18} height={18} radius={9} />
           <Text style={[styles.loadingText, { color: colors.foreground }]}>
-            {routing ? 'Loading route…' : 'Loading OpenStreetMap…'}
+            {routing ? 'Loading route…' : 'Updating map…'}
           </Text>
         </View>
       )}
@@ -427,7 +433,7 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
             accessibilityLabel="Go to my location"
           >
             {locating ? (
-              <ActivityIndicator size="small" color={colors.primary} />
+              <SkeletonBone width={16} height={16} radius={8} />
             ) : (
               <Locate size={16} color={colors.primary} />
             )}
@@ -530,6 +536,8 @@ export function FleetMapScreen({ nav }: FleetMapScreenProps) {
             Fleet vehicles from your company will appear on the OpenStreetMap once loaded.
           </Text>
         </View>
+      )}
+        </>
       )}
     </View>
   );
